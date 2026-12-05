@@ -1,4 +1,4 @@
-"""選び方・賭け金・払戻の式。期待値は移植元（実投票で動いているコード）で計算した値。"""
+"""買い目選定（WFN）、賭け金計算（WFK）、払戻計算（payout）の単体テスト。期待値は実投票で稼働中の移植元コードの出力に基づく。"""
 import numpy as np
 import pytest
 
@@ -30,7 +30,7 @@ def test_kelly_stakes():
 
 def test_marketless_keep_uses_normalized_probs():
     po = np.array([0.5, 0.3, 0.2])
-    # 足して 1 でない確率を渡しても、正規化してから比べる
+    # 合計が 1 でない確率を渡しても、内部で正規化してから比較されることを確認
     keep = W.marketless_keep(np.array([1.0, 0.9, 0.1]) * 3, np.array([0.5, 0.2, 0.3]), po, -0.3, 0.0)
     a_nomkt = np.log(np.array([1.0, 0.9, 0.1]) / 2.0) - np.log(po)
     a_naive = np.log(np.array([0.5, 0.2, 0.3])) - np.log(po)
@@ -57,8 +57,8 @@ def test_drift_delta():
 @pytest.mark.parametrize("room,spent,n_rem,expected", [
     (30000, 0, 24, [2600, 1000, 0, 600, 600, 100]),
     (180000, 5000, 3, [5200, 2000, 0, 1300, 1200, 100]),
-    (500000, 19000, 10, [500, 200, 0, 100, 100, 0]),     # その日の残りの枠 1,000 円に縮める
-    (-100, 0, 5, [0, 0, 0, 0, 0, 0]),                     # 余裕がなければ買わない
+    (500000, 19000, 10, [500, 200, 0, 100, 100, 0]),     # 当日の残り上限 1,000 円に収まるよう縮小
+    (-100, 0, 5, [0, 0, 0, 0, 0, 0]),                     # 資金余力がない場合は購入しない
 ])
 def test_race_stakes(room, spent, n_rem, expected):
     spec = K.WFKSpec.from_cfg(CFG)

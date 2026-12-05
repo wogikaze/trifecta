@@ -1,4 +1,4 @@
-"""投票の台帳（予約・上限・精算）と IPATGO の形式。"""
+"""投票台帳（予約、上限チェック、精算）および IPATGO 連携フォーマットの単体テスト。"""
 from datetime import datetime, timedelta
 
 import pytest
@@ -51,7 +51,7 @@ def test_reconcile_after_post(tmp_path):
     paid = sum(s for *_, s in rows)
     with pytest.raises(ValueError):
         with B.open_book(book) as c:
-            B.reconcile(c, f"{DAY}05050101", paid, 0, NOW)             # 発走前は記録できない
+            B.reconcile(c, f"{DAY}05050101", paid, 0, NOW)             # 発走前は精算記録できない
     with B.open_book(book) as c:
         B.reconcile(c, f"{DAY}05050101", paid, 2500, NOW + timedelta(hours=1))
         st = B.balance_state(c, DAY)

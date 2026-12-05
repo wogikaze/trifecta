@@ -1,24 +1,11 @@
-"""事前の情報（レースの前に公表される情報）の共変量の表（prerace_v1 の材料）。
+"""発走前に公表される情報から共変量テーブルを構築するモジュール（prerace_v1 の計算基盤）。
 
-移植元の研究コードの前半（共変量の表）だけを持ってきた。以下の説明の 2〜4 は移植していない。
+対象は 1 行 1 出走（race_key, umaban）とし、以下の発走前情報のみから共変量を生成する。
+- 当日発表項目: 馬体重と増減（発走約 1 時間前）、ブリンカー、負担重量、乗り替わり、見習い騎手、年齢、性別、天候・馬場状態、距離。
+- 調教データ: 坂路およびウッドチップ追い切りのうち、対象レース日より前（train_date < レース日）かつ 14 日以内の記録。
+- 過去成績（対象レース日より前のレースのみ）: レース間隔、出走数、前走からの距離変化、同一馬場状態・近似距離・同一競馬場での相対タイムなど。
 
-
-v1 の説明で最も大きい要因「当日の出来」は、当てはめた巡航速度（臨界速度）と事前値の比で、名前を付けた残差だった。
-ここでは、その残差を、レースの前に分かる情報（共変量）で予測する。
-
-1. **共変量の表**（`build_covariates`）: 1 行 1 出走（race_key, umaban）。
-   - 当日の発表: 馬体重と増減（発走の約 1 時間前）、ブリンカー、斤量、騎手（前走からの乗り替わり）、見習い騎手、年齢、性別、
-     天候・馬場状態（そのレースの発走時の発表）、距離。
-   - 調教: 坂路・ウッドの追い切りのうち、**レースの日より前**（train_date < レースの日）かつ 14 日以内のもの。
-   - 過去の成績（**その日より前**のレースだけ）: 間隔、出走数、前走からの距離の変化、同じ馬場状態・近い距離・同じ競馬場での相対タイム、
-     sim_v1 の当てはめの「当日の出来」の過去の値（その日より前のレースの当てはめだけ）。
-   そのレースの結果（タイム・着順・通過順・上がり・オッズ）と、レースの日以降の調教は使わない（tests/test_sim_prerace.py）。
-2. **当日の出来の取り出し**（`replay_v1`）: sim_v1 の当てはめ（thetas.npz）から Store を日付順に作り直し、各レースの事前値を再現する。
-   当日の出来 y = log(当てはめた臨界速度 / 事前値) − レースの水準（fit.update_store の form と同じ）。
-3. **予測**（`fit_models`）: 前の年までで学び、次の年を予測する（ridge と LightGBM）。予測はレースの中で平均を引いてから、
-   事前値の臨界速度に掛ける（`fit_v1.make_prior` の form_adj）。
-4. **説明の分け方**（`split_form`）: 説明（Shapley）の「当日の出来」を、共変量の群ごとの寄与（ridge の項、LightGBM の SHAP）に
-   その馬の「臨界速度 1% あたりの秒数」を掛けて分け、分けきれない分を「当日の出来の残り」とする。和は元の「当日の出来」に一致する。
+対象レース自身の結果（タイム、着順、通過順、上がり、オッズ）およびレース日以降の調教データは一切使用しない。
 """
 
 from __future__ import annotations
@@ -51,16 +38,16 @@ FEATURES = tuple(c for cols in GROUPS.values() for c in cols)
 
 @dataclass(frozen=True)
 class CovConfig:
-    """共変量の作り方の定数（実験の config.yaml の prerace.covariates で上書きする）。"""
+    """共変量生成用の定数設定。"""
 
-    train_window_days: int = 14              # 追い切りを探す期間（レースの日の前日から何日さかのぼるか）
-    train_clip: tuple = (-8.0, 15.0)         # 追い切りのタイムの差（秒）の外れ値を切る（計測の誤り・軽めの調整が混じる）
-    l1_clip: tuple = (10.0, 20.0)            # 最後の 1F（秒）の外れ値を切る
-    train_ref_q: float = 0.1                 # その日・そのトレセンの「速い方」の分位点（追い切りのタイムの基準）
-    apt_dist_m: int = 200                    # 「近い距離」の幅
-    apt_shrink_n: float = 2.0                # 適性の平均を n / (n + k) で 0 に縮める
-    hw_window: int = 5                       # 馬体重の平均を取る過去の出走数
-    recent_days: int = 90                    # 「最近の出走数」の期間
+    train_window_days: int = 14              # 追い切り参照ウィンドウ（レース前日からさかのぼる日数）
+    train_clip: tuple = (-8.0, 15.0)         # 追い切り相対タイム（秒）のクリップ範囲（計測異常や軽め調整の外れ値を抑制）
+    l1_clip: tuple = (10.0, 20.0)            # ラスト 1F タイム（秒）のクリップ範囲
+    train_ref_q: float = 0.1                 # 同日・同トレセンの基準タイムに用いる下側分位点（速い側 10%）
+    apt_dist_m: int = 200                    # 近似距離とみなす許容幅（±m）
+    apt_shrink_n: float = 2.0                # 適性平均を 0 方向へ縮小推定する事前出走数
+    hw_window: int = 5                       # 平均馬体重の算出に用いる過去走数
+    recent_days: int = 90                    # 直近出走数の集計期間（日）
 
 
 STARTED = (0, 3, 4, 5, 6, 7)   # 出走した（取消 1・除外 2 以外）。間隔と前走はこれで数える
@@ -69,7 +56,7 @@ STARTED = (0, 3, 4, 5, 6, 7)   # 出走した（取消 1・除外 2 以外）。
 # ---------- 共変量 ----------
 
 def _runs(races, entries):
-    """1 行 1 出走（取消・除外を除く全馬場）。相対タイム rel は完走馬だけ（fit.past_form と同じ定義）。"""
+    """1 行 1 出走の基本テーブル（取消・除外を除く全馬場）。相対タイム rel は完走馬のみ算出する。"""
     import polars as pl
 
     r = races.select("race_key", "date", "venue_code", "surface", "distance", "turf_going_code", "dirt_going_code",
@@ -85,10 +72,10 @@ def _runs(races, entries):
 
 
 def _training(slope, wood, targets, cc: CovConfig):
-    """各出走の、レースの日より前 cc.train_window_days 日以内の追い切り。
+    """各出走馬について、レース日より前 cc.train_window_days 日以内の追い切り指標を集計する。
 
-    坂路は 4F、ウッドは 3F の、その日・そのトレセン（ウッドはコースも）の速い方 10% 点との差（秒、負 = 速い）。
-    いちばん速かった 1 本の値と、その 1F（最後の 200 m）、本数を返す。
+    坂路は 4F、ウッドは 3F について同日・同トレセン（ウッドはコース別）の速い側 10% 分位点との差（秒、負値が好時計）を計算し、
+    最速 1 本の相対タイム、ラスト 1F、期間内本数を返す。
     """
     import polars as pl
 
@@ -116,10 +103,10 @@ def _training(slope, wood, targets, cc: CovConfig):
 
 
 def build_covariates(races, entries, slope, wood, target_keys: list[str], resid=None, cc: CovConfig = CovConfig()):
-    """共変量の表（1 行 1 出走、target_keys のレースの完走馬・非完走馬すべて）。
+    """target_keys の各レースについて共変量テーブル（1 行 1 出走、完走・非完走馬を含む）を構築する。
 
-    races / entries / slope / wood は parquet と同じ列の polars.DataFrame。resid は sim_v1 の当てはめの
-    当日の出来（race_key, umaban, horse_id, date, y）。使うのは、そのレースの日より前の行だけ。
+    races、entries、slope、wood は Parquet と同一スキーマの Polars DataFrame。
+    resid（任意）を指定した場合も対象レース日より前の行のみを参照する。
     """
     import polars as pl
 
@@ -201,7 +188,7 @@ def build_covariates(races, entries, slope, wood, target_keys: list[str], resid=
 
 
 def load_sources(data_dir: Path, start: dt.date | None = None):
-    """parquet を読む。調教は start − 30 日以降だけ（共変量に使うのはレースの前 14 日だけなので）。"""
+    """必要な Parquet テーブルを読み込む。調教テーブルは start - 30 日以降に絞り込んで読み込む。"""
     import polars as pl
 
     races = pl.read_parquet(data_dir / "races.parquet").filter(~pl.col("is_cancelled") & pl.col("surface").is_in(["turf", "dirt"]))

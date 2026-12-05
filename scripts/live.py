@@ -1,10 +1,10 @@
-"""当日の判断（お金は賭けない）。速報の記録から発走 10 分前に WFN の馬を選び、判断の台帳に書く。
+"""開催日の当日推論を実行する（買い目判定のみで投票は行わない）。速報データから発走 10 分前に WFN の買い目を選定し、判定台帳へ記録する。
 
-    uv run python scripts/live.py check-data 20261206      # processed が前日までそろっているか、出走表があるか
-    uv run python scripts/live.py decide 20261206          # 当日、最後のレースまで回す（止まったら同じコマンドで再開）
-    uv run python scripts/live.py decide 20261129 --retro  # 記録済みの開催日を再生する（検証用、別の台帳）
+    uv run python scripts/live.py check-data 20261206      # モデル、出走表、前日までの processed の準備状況を確認
+    uv run python scripts/live.py decide 20261206          # 開催当日の最終レースまで実行（中断時は同じコマンドで再開可能）
+    uv run python scripts/live.py decide 20261129 --retro  # 記録済み開催日をリプレイ検証する（検証用の別台帳へ出力）
 
-置き場所は環境変数（trifecta/paths.py）: TRIFECTA_PROCESSED・TRIFECTA_RAW・TRIFECTA_MODELS・TRIFECTA_STATE・TRIFECTA_JV_SPEC。
+各データの保存先は環境変数（trifecta/paths.py）で変更できる（TRIFECTA_PROCESSED、TRIFECTA_RAW、TRIFECTA_MODELS、TRIFECTA_STATE、TRIFECTA_JV_SPEC）。
 """
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ def cmd_decide(a, cfg) -> None:
         log_file.flush()
 
     if dirty and not a.retro:
-        log("作業ツリーに未コミットの変更がある。続けるが、台帳に code_dirty=true を記録する")
+        log("作業ツリーに未コミットの変更があります。処理を続行し、台帳に code_dirty=true を記録します")
     fetch_log = paths.RAW.parent / "logs" / f"realtime_{a.date}.jsonl"
     r = Runner(a.date, cfg, paths.PROCESSED, paths.RAW / "realtime", load_layouts(paths.SPEC), root, out / f"{mode}_work",
                C.model_dir(cfg), meta, fetch_log=fetch_log, retro=a.retro, log=log,
@@ -84,10 +84,10 @@ def main() -> None:
     s.add_argument("date")
     s = sub.add_parser("decide")
     s.add_argument("date")
-    s.add_argument("--retro", action="store_true", help="記録済みの開催日を再生する（ledger_retro に書く）")
-    s.add_argument("--races", help="retro で再生するレース（race_key をカンマ区切り）")
-    s.add_argument("--history-until", help="retro で履歴に入れる結果の最後の日 YYYY-MM-DD（当日に持っていた processed の範囲に合わせる）")
-    s.add_argument("--training-until", help="retro で使う調教の最後の日 YYYY-MM-DD（同じく）")
+    s.add_argument("--retro", action="store_true", help="記録済み開催日をリプレイ検証する（ledger_retro へ出力）")
+    s.add_argument("--races", help="リプレイ検証の対象レースを絞り込む（race_key をカンマ区切りで指定）")
+    s.add_argument("--history-until", help="リプレイ検証で履歴に含める最終結果日 YYYY-MM-DD（当時の processed 範囲に合わせる）")
+    s.add_argument("--training-until", help="リプレイ検証で使用する調教データの最終日 YYYY-MM-DD（当時の範囲に合わせる）")
     a = ap.parse_args()
     cfg = C.load(a.config)
     {"check-data": cmd_check, "decide": cmd_decide}[a.cmd](a, cfg)

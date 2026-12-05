@@ -1,4 +1,4 @@
-"""学習済みの 3 つのモデル（models/<name>/）を読み、特徴量の行から f・p_nomkt・p_naive を出す。"""
+"""学習済み 3 モデル（models/<name>/）を読み込み、特徴量テーブルから f、p_nomkt、p_naive を推論する。"""
 from __future__ import annotations
 
 import json
@@ -23,7 +23,7 @@ def _boosters(path: Path, prefix: str, seeds) -> list:
 
 
 def _raw(ensemble: list, rows: pd.DataFrame, threads: int) -> np.ndarray:
-    """seed の平均の生のスコア。カテゴリの水準は Booster に保存された学習時のもの。"""
+    """全 seed の raw score 平均値を算出する。カテゴリ水準は Booster に保存された学習時の定義を用いる。"""
     features = ensemble[0].feature_name()
     categories = [name for name in features if name in LV._categorical()]
     cats = dict(zip(categories, ensemble[0].pandas_categorical or [], strict=True))
@@ -43,7 +43,7 @@ class TanshoModel:
         self.naive = lgb.Booster(model_file=str(self.dir / "naive.txt"))
 
     def predict(self, frame: pd.DataFrame) -> pd.DataFrame:
-        """race_key, umaban の順に f（残差の生のスコア）、p_nomkt（レース内 softmax）、p_naive（レース内で足して 1）。"""
+        """race_key, umaban 順に f（残差 raw score）、p_nomkt（レース内 softmax）、p_naive（レース内正規化確率）を返す。"""
         rows = frame.sort_values(["race_key", "umaban"]).reset_index(drop=True)
         races = rows["race_key"].to_numpy()
         out = rows[["race_key", "umaban"]].assign(f=_raw(self.residual, rows, self.threads))

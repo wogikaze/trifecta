@@ -1,31 +1,32 @@
-"""速報の記録（``raw/realtime/<dataspec>/<YYYYMMDD>/<key>_<HHMMSS>.txt``）を表にする。
+"""速報データ（``raw/realtime/<dataspec>/<YYYYMMDD>/<key>_<HHMMSS>.txt``）を Polars テーブルへ変換するパーサ。
 
-記録は ``windows/jravan/jv_realtime.py`` が書く。0B30 の 1 ファイルは 1 レースの O1〜O6（単複枠・馬連・ワイド・馬単・
-3連複・3連単）を 1 レコードずつ持つ。レイアウトは蓄積系の O1〜O6 と同じなので、変換は ``jvdata.tables`` をそのまま使う。
+入力ファイルは ``windows/jravan/jv_realtime.py`` が出力する。
+0B30 の 1 ファイルには 1 レース分の O1〜O6（単複枠、馬連、ワイド、馬単、3連複、3連単）が各 1 レコード含まれる。
+レコード形式は蓄積系の O1〜O6 と同一であるため、パース処理には ``jvdata.tables`` を再利用する。
 
-時刻は 2 つある。
+時刻列は 2 種類を区別して扱う。
 
-- ``captured_at``: 記録した時刻（ファイル名の HHMMSS と、ディレクトリの日付）。**判断に使えるかはこの時刻だけで決める。**
-- ``announced_at``: レコードの中の発表月日時分（JRA がそのオッズを発表した時刻）。
+- ``captured_at``: ローカルで記録した時刻（ファイル名の HHMMSS と親ディレクトリの日付）。**判断時刻に参照可能かの判定には必ずこの時刻を使う。**
+- ``announced_at``: レコード内の発表月日時分（JRA がオッズを発表した時刻）。
 
-同じ発表を何度も記録するので、レコードの中身が同じものは 1 つの「版」（``version`` = レコードの SHA-1 の先頭 16 桁）にまとめ、
-オッズの表は版ごとに 1 回だけ持つ。どの時刻にどの版が見えていたかは ``captures`` の表が持つ。
+同一発表が複数回ポーリングされるため、内容が同一のレコードは SHA-1 先頭 16 桁の ``version`` 単位で重複排除し、
+オッズ本体は version ごとに 1 回のみ保持する。各記録時刻にどの版が観測されたかは ``captures`` テーブルで管理する。
 
-    parse_day(date, raw_root, layouts) -> {表の名前: DataFrame}
-    write_day(tables, out_root, date)       # <out_root>/<YYYYMMDD>/<表>.parquet
-    read_day(out_root, date) -> {表の名前: DataFrame}
+    parse_day(date, raw_root, layouts) -> {テーブル名: DataFrame}
+    write_day(tables, out_root, date)       # <out_root>/<YYYYMMDD>/<テーブル名>.parquet へ保存
+    read_day(out_root, date) -> {テーブル名: DataFrame}
 
-表:
+出力テーブル一覧:
 
 - ``captures``: race_key, rtype, captured_at, announced_at, data_kubun, version, file
 - ``win_place``（O1）: version, race_key, umaban, win_odds, win_status, place_odds_min, place_odds_max, place_status, …
 - ``bracket``（O1 の枠連）: version, race_key, combination, a, b, odds, pop, status, vote_total
 - ``quinella`` / ``wide`` / ``exacta`` / ``trio`` / ``trifecta``（O2〜O6）: version, race_key, combination, a, b[, c],
-  odds（ワイドは odds_min・odds_max）, pop, status, vote_total
+  odds（ワイドは odds_min、odds_max）, pop, status, vote_total
 - ``schedule``（0B15 の RA）: race_key, post_at（出走表の発走時刻）, captured_at
-- ``post_changes``（0B14 の TC）: race_key, post_at_new, post_at_old, announced_at, captured_at（最初に記録した時刻）
+- ``post_changes``（0B14 の TC）: race_key, post_at_new, post_at_old, announced_at, captured_at（初回記録時刻）
 - ``scratches``（0B14 の AV）: race_key, umaban, reason_code, announced_at, captured_at
-- ``horse_weights``（0B11 の WH）: race_key, umaban, horse_weight, weight_diff, announced_at, captured_at（そのレコードを最初に記録した時刻）
+- ``horse_weights``（0B11 の WH）: race_key, umaban, horse_weight, weight_diff, announced_at, captured_at（初回記録時刻）
 """
 
 from __future__ import annotations
@@ -55,10 +56,9 @@ CAPTURE_SCHEMA = {"race_key": pl.String, "rtype": pl.String, "captured_at": pl.D
 
 
 def capture_time(path: Path, fetch_log: dict[str, datetime] | None = None) -> tuple[str, datetime]:
-    """ファイル名から (key, 記録した時刻)。日付は親ディレクトリの名前（YYYYMMDD）。
+    """ファイル名から (key, 記録時刻) を取得する。日付は親ディレクトリ名（YYYYMMDD）を用いる。
 
-    前日の夜に記録したファイルは親ディレクトリの日付と実際の日付が違うので、取得ログ（fetch_log、
-    ファイル名 → fetched_at）があればそちらを使う。
+    前日夜に取得されたファイルでは親ディレクトリの日付と実記録日がずれるため、取得ログ（fetch_log）に該当があればそちらを優先する。
     """
     m = _NAME_RE.match(path.stem)
     if not m:
@@ -69,7 +69,7 @@ def capture_time(path: Path, fetch_log: dict[str, datetime] | None = None) -> tu
 
 
 def load_fetch_log(path: Path) -> dict[str, datetime]:
-    """jv_realtime.py のログ（logs/realtime_<YYYYMMDD>.jsonl）から ファイル名 → fetched_at（時刻帯なしの現地時刻）。"""
+    """jv_realtime.py のログ（logs/realtime_<YYYYMMDD>.jsonl）から ファイル名 -> fetched_at（naive 現地時刻）の対応表を作る。"""
     out: dict[str, datetime] = {}
     if not path.exists():
         return out
@@ -99,7 +99,7 @@ def _announced(b: Batch) -> pl.DataFrame:
 
 
 def parse_bracket(b: Batch) -> pl.DataFrame:
-    """O1 の枠連オッズを (レコード, 組番) の長い形式に。組番が空白の枠は落とす。"""
+    """O1 の枠連オッズを (レコード, 組番) の縦持ち形式へ変換する。組番が空白の枠は除外する。"""
     g = "枠連オッズ"
     cnum = b.num(f"{g}.組番", None)
     keep = ~np.isnan(cnum) & (cnum > 0)
@@ -121,7 +121,7 @@ def parse_bracket(b: Batch) -> pl.DataFrame:
 
 def parse_odds_records(rtype: str, layout: Layout, lines: list[bytes], with_bracket: bool = True
                        ) -> dict[str, pl.DataFrame]:
-    """同じ種別（O1〜O6）のレコードを表にする。行は版（version）ごと。O1 は win_place と bracket の 2 つを返す。"""
+    """同一レコード種別（O1〜O6）のレコード群を version 単位のテーブルへ変換する。O1 は win_place と bracket の 2 テーブルを返す。"""
     b = Batch(layout, lines)
     order = np.arange(len(b))
     ver = pl.DataFrame({"_order": pl.Series(order, dtype=pl.Int64), "version": [_version(x) for x in lines]})
@@ -140,9 +140,9 @@ def parse_odds_records(rtype: str, layout: Layout, lines: list[bytes], with_brac
 
 
 def parse_odds_files(files: list[tuple[Path, datetime]], layouts: dict[str, Layout]) -> dict[str, pl.DataFrame]:
-    """0B30 のファイル（パスと記録した時刻）から captures と券種ごとの表を作る。
+    """0B30 ファイル一覧から captures と各券種オッズのテーブルを生成する。
 
-    レイアウトのない種別のレコードは読み飛ばす。ファイル名の key とレコードの race_key が違うレコードは捨てる。
+    レイアウト未定義の種別や、ファイル名の key とレコード内の race_key が一致しないレコードは除外する。
     """
     uniq: dict[str, dict[str, bytes]] = {r: {} for r in ODDS_TABLES}
     caps: list[tuple] = []
@@ -175,7 +175,7 @@ def parse_odds_files(files: list[tuple[Path, datetime]], layouts: dict[str, Layo
 
 
 def _first_captures(files: list[tuple[Path, datetime]], rtype: str) -> dict[bytes, datetime]:
-    """レコード（中身）→ 最初に記録した時刻。0B14 は毎回丸ごと取り直すので、同じレコードが何度も出る。"""
+    """レコード本体 -> 初回記録時刻の対応表を作る（0B14 は毎回全件取得されるため重複レコードをまとめる）。"""
     first: dict[bytes, datetime] = {}
     for path, cap in sorted(files, key=lambda x: x[1]):
         for line in read_file(path):
@@ -189,7 +189,7 @@ def _hhmm_at(race_key: pl.Expr, hhmm: pl.Expr) -> pl.Expr:
 
 
 def parse_changes(files: list[tuple[Path, datetime]], layouts: dict[str, Layout]) -> dict[str, pl.DataFrame]:
-    """0B14 から発走時刻の変更（TC）と出走取消・競走除外（AV）。captured_at はそのレコードを最初に記録した時刻。"""
+    """0B14 から発走時刻変更（TC）と出走取消・競走除外（AV）を抽出する。captured_at には各レコードの初回記録時刻を入れる。"""
     out = {}
     first = _first_captures(files, "TC")
     b = Batch(layouts["TC"], list(first))
@@ -227,11 +227,11 @@ WEIGHT_SCHEMA = {"race_key": pl.String, "umaban": pl.Int16, "horse_weight": pl.I
 
 
 def parse_weights(files: list[tuple[Path, datetime]], layouts: dict[str, Layout]) -> pl.DataFrame:
-    """0B11（速報馬体重）の WH から、馬ごとの馬体重と増減。captured_at はそのレコードを最初に記録した時刻。
+    """0B11（速報馬体重）の WH レコードから馬ごとの馬体重と増減を抽出する。captured_at は初回記録時刻。
 
-    WH は 1 レース 1 レコード（馬体重情報 × 18）。馬体重が発表されるたびに追加・更新される（仕様書「データ提供タイミング」）。
-    変換は蓄積系の SE と同じ（``tables.body_weight``: 999 = 計量不能・000 = 出走取消は欠損）。
-    馬番が空白の枠と、馬体重の欄が空白の馬（まだ発表されていない）は行にしない。
+    WH は 1 レース 1 レコード（馬体重情報 × 18 枠）で、発表のたびに追加・更新される。
+    数値変換規則は蓄積系 SE と共通（``tables.body_weight``: 999=計量不能、000=出走取消は欠損）。
+    馬番または馬体重欄が空白（未発表）の枠は出力しない。
     """
     first = _first_captures(files, "WH")
     if not first:
@@ -258,7 +258,7 @@ def parse_weights(files: list[tuple[Path, datetime]], layouts: dict[str, Layout]
 
 
 def weights_asof(w: pl.DataFrame | None, cutoff: datetime) -> pl.DataFrame:
-    """先読みをしない規則: captured_at <= cutoff（かつ発表時刻 <= cutoff）の記録だけで、馬ごとに最後の発表の馬体重。"""
+    """リーク防止フィルタ: captured_at <= cutoff かつ発表時刻 <= cutoff の記録のみから、馬ごとの最新馬体重を取得する。"""
     if w is None or w.height == 0:
         return pl.DataFrame(schema=WEIGHT_SCHEMA)
     v = w.filter((pl.col("captured_at") <= cutoff)
@@ -274,7 +274,7 @@ def _files(d: Path, fetch_log: dict[str, datetime] | None) -> list[tuple[Path, d
 
 def parse_day(date: str, raw_root: Path, layouts: dict[str, Layout], fetch_log: dict[str, datetime] | None = None,
               odds_spec: str = ODDS_SPEC) -> dict[str, pl.DataFrame]:
-    """1 開催日（YYYYMMDD）の速報の記録を表にする。raw_root は ``raw/realtime``。"""
+    """1 開催日（YYYYMMDD）の速報記録をまとめてテーブル化する。raw_root には ``raw/realtime`` を指定する。"""
     out = parse_odds_files(_files(raw_root / odds_spec / date, fetch_log), layouts)
     ch = _files(raw_root / CHANGE_SPEC / date, fetch_log)
     if ch:

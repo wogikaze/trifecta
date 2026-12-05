@@ -1,11 +1,11 @@
-"""過去のレースでの「市場の外れ方」の特徴量 history_v2。1 行 = 1 レースの 1 出走馬。
+"""過去の市場予測と実績の乖離を表す特徴量 history_v2（1 行 = 1 レース × 1 出走馬）。
 
-市場オフセットのモデルは「10 分前の市場がどれだけ外れるか」を学ぶので、過去に同じ種類の外れ方をしたかを直接入れる。
-過去のレースの確定オッズ・着順は、そのレースの後には公開情報なので、**レース日より厳密に前の日**の分だけ使う。
+残差モデルは「発走 10 分前の市場確率がどれだけ外れるか」を学習するため、過去のレースにおける市場との乖離傾向を直接特徴量化する。
+過去の確定オッズおよび着順は対象レース日より厳密に前の開催日のみを参照し、当日内のリークを防ぐ。
 
-- 馬: 前走・直近 3 走の確定単勝オッズの対数と人気、「人気から見た着順のよさ」（(人気−1)/(n−1) − (着順−1)/(n−1)）。
-- 騎手・調教師・父・馬: 前日までの「勝ち − 確定オッズの比例正規化確率」の累積（全期間と直近 365 日）を、
-  出走数で縮小した値（Σ残差 / (n + k)）。正なら市場がその騎手などを過小評価してきた。
+- 馬単位: 前走および直近 3 走の確定単勝オッズ対数、人気順位、人気対比の好走度（(人気 - 1) / (n - 1) - (着順 - 1) / (n - 1)）。
+- 騎手、調教師、父、馬単位: 前日までの「勝利フラグ - 確定単勝の比例正規化市場確率」の累積（全期間および直近 365 日）を
+  出走数で縮小推定した値（Σ残差 / (n + k)）。正値は市場から過小評価されてきた傾向を示す。
 """
 
 from __future__ import annotations
@@ -60,7 +60,7 @@ def base(data_dir: Path = DATA_DIR) -> pl.DataFrame:
 
 
 def _horse_lags(d: pl.DataFrame) -> pl.DataFrame:
-    """馬ごとに日付順に並べ、前走以前（shift(1) 以降）だけから作る。"""
+    """馬ごとに日付昇順で並べ、前走以前（shift(1) 以降）のみからラグ特徴量を算出する。"""
     h = d.sort("horse_id", "date").with_columns(
         _lo=pl.col("win_odds").log(),
     )
@@ -78,7 +78,7 @@ def _horse_lags(d: pl.DataFrame) -> pl.DataFrame:
 
 def _entity_prior(d: pl.DataFrame, key: str, prefix: str, value: str = "resid", out: str | None = None,
                   window: int | None = None) -> pl.DataFrame:
-    """(key, date) ごとに前日までの Σvalue と件数（全期間、または直近 window 日）。同じ日の分は含めない。"""
+    """(key, date) ごとに前日までの Σvalue と件数（全期間または直近 window 日）を集計する。当日分は含めない。"""
     out = out or f"{prefix}_mresid" + ("_1y" if window else "")
     daily = (d.drop_nulls([key, value]).group_by(key, "date").agg(s=pl.col(value).sum(), c=pl.len())
              .sort(key, "date")

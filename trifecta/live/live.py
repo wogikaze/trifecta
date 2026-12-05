@@ -1,19 +1,19 @@
-"""当日の判断（live）の道筋。速報の記録（0B15・0B14・0B11・0B30）だけから、学習と同じ特徴量の行を作る。
+"""当日推論（live）向けの特徴量構築パイプライン。速報データ（0B15、0B14、0B11、0B30）のみから学習時と同一形式の特徴量を生成する。
 
-1. 出走表（0B15 の RA・SE）を processed の races・entries の形にする（``card``）。結果の列は空。
-2. 履歴の特徴量（features_v1・history_v2・rating_v1・prerace_v1・pedigree_v1・pace_v1 の馬ごとの部分）を、
-   processed の表（前日まで）+ 当日の行の作業用ディレクトリで作り直し、当日の行だけを取る（``build_static``・``build_static_g``・
-   ``build_static_pace``）。本物の processed・derived のファイルは書き換えない。
-3. 判断の時刻に、そのレースの 0B30 の記録のうち ``captured_at <= 判断の時刻 − latency`` のものだけで
-   odds_ts_win・odds_ts_quinella_snap の形の小さな表を作り、市場の特徴量（market_v1・v2・v3）を同じコードで作る。
-4. 取消（0B14 の AV）・天候と馬場（WE）・発走時刻の変更（TC）・馬体重（0B11）は、判断の時刻までに記録した分だけを反映する。
+1. 出走表（0B15 の RA、SE）を processed の races・entries と同じスキーマへ変換する（``card``）。レース結果列はすべて null とする。
+2. 履歴系特徴量（features_v1、history_v2、rating_v1、prerace_v1、pedigree_v1、および pace_v1 の馬単位項目）は、
+   前日までの processed に当日分を結合した作業用ディレクトリ上で計算し、当日分のみを抽出する（``build_static``、``build_static_g``、
+   ``build_static_pace``）。本番の processed や derived ファイルは一切変更しない。
+3. 判断時刻に、対象レースの 0B30 記録のうち ``captured_at <= 判断時刻 - latency`` のファイルのみから
+   odds_ts_win と odds_ts_quinella_snap 相当の小規模テーブルを組み、学習時と同じコードで市場特徴量（market_v1〜v3）を生成する。
+4. 出走取消（0B14 の AV）、天候・馬場（WE）、発走時刻変更（TC）、速報馬体重（0B11）は、判断時刻までに記録された分のみを反映する。
 
-後からの道筋（processed に結果が入ってから作る学習の表）との違い:
+オフライン再計算（結果確定後に生成する学習用テーブル）との差分要因:
 
-- 馬体重: 朝の出走表には馬体重がないので前走の馬体重（weight_diff は 0）で埋めて作り、判断の時刻までに 0B11 の発表があれば
-  その値で置き換える（``apply_weights``）。発表のない馬は近似のままで、そのレースは見送る（skip_imputed_horse_weight）。
-- 0B30 の記録は発走 60 分前から。最初の中間オッズ・発表の数・揺れは記録した発表だけから作る。
-- processed の表に入っている最後の開催日より後（例: 日曜に対する土曜）の結果は、履歴に入らない。
+- 馬体重: 朝の出走表時点では未発表のため前走馬体重（増減 0）で仮補完して静的特徴量を組み、判断時刻までに 0B11 が発表された馬のみ
+  実測値へ差し替える（``apply_weights``）。未発表の馬が残るレースは skip_imputed_horse_weight により見送る。
+- 0B30 の記録開始は発走 60 分前のため、初回中間オッズ、発表回数、オッズ変動幅は記録できた発表のみから算出する。
+- processed に反映済みの最終開催日より後（例: 日曜レースに対する土曜の結果）は履歴に含まれない。
 """
 
 from __future__ import annotations
@@ -35,14 +35,14 @@ from trifecta.jvdata.parse import Batch
 from . import parse as P
 
 INTERMEDIATE = "1"
-QSNAPS = (10, 30, 60)   # odds_ts_quinella_snap の snap（分）。build.select_snapshots と同じ選び方
+QSNAPS = (10, 30, 60)   # odds_ts_quinella_snap のスナップショット時点（分）。build.select_snapshots と同じ選定規則
 NOT_STARTED = (1, 2, 3)
 
 
 # --- 出走表 -----------------------------------------------------------------------
 
 def card_records(path: Path, layouts: dict[str, Layout]) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """0B15 のファイル 1 つから (RA の表, SE の表)。jvdata.tables の蓄積系と同じ変換。"""
+    """0B15 ファイル 1 件から (RA DataFrame, SE DataFrame) を生成する。変換処理は jvdata.tables と共通。"""
     lines = P.read_file(path)
     ra = [x for x in lines if x[:2] == b"RA"]
     se = [x for x in lines if x[:2] == b"SE"]
@@ -53,7 +53,7 @@ def card_records(path: Path, layouts: dict[str, Layout]) -> tuple[pl.DataFrame, 
 
 def card(path: Path, layouts: dict[str, Layout], races_schema: dict, entries_schema: dict
          ) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """0B15 から processed の races・entries と同じ列・型の表（結果の列は空）。"""
+    """0B15 を processed の races・entries と同一スキーマへ整形する（結果列はすべて null）。"""
     r, s = card_records(path, layouts)
     r = r.with_columns(is_cancelled=pl.col("data_kubun") == "9")
     races = r.select([pl.col(c).cast(races_schema[c]) if c in r.columns else pl.lit(None, races_schema[c]).alias(c)
@@ -63,11 +63,11 @@ def card(path: Path, layouts: dict[str, Layout], races_schema: dict, entries_sch
 
 
 def impute_weight(entries_today: pl.DataFrame, entries_hist: pl.DataFrame, races_hist: pl.DataFrame) -> pl.DataFrame:
-    """馬体重を前走の値で埋める（weight_diff は 0）。前走がなければ欠損のまま。埋めた馬の数を列 _hw_imputed に残す。"""
+    """未発表の馬体重を前走値で仮補完する（weight_diff は 0）。補完対象フラグを _hw_imputed 列に保持する。"""
     h = (entries_hist.select("race_key", "horse_id", "sex_code", "horse_weight").drop_nulls()
          .join(races_hist.select("race_key", "date"), on="race_key").sort("date"))
     last = h.group_by("horse_id").agg(pl.col("horse_weight").last().alias("_hw"))
-    # 初出走の馬（前走がない）: 直近 1 年の初出走の馬体重の中央値（性別ごと）。weight_diff は学習データと同じく欠損
+    # 初出走馬（前走なし）は直近 1 年の初出走馬における性別ごとの馬体重中央値で補完する（weight_diff は学習時と同様に欠損）
     d0 = h["date"].max() - timedelta(days=365)
     debut = (h.group_by("horse_id").agg(pl.col("date").first(), pl.col("horse_weight").first(), pl.col("sex_code").first())
              .filter(pl.col("date") >= d0).group_by("sex_code").agg(_hw0=pl.col("horse_weight").median()))
@@ -82,17 +82,18 @@ def impute_weight(entries_today: pl.DataFrame, entries_hist: pl.DataFrame, races
 
 
 def apply_weights(static: pl.DataFrame, imputed: pl.DataFrame, w: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """判断の時刻までに発表された馬体重（``parse.weights_asof`` の表）で、static の馬体重の列を置き換える。
+    """判断時刻までに発表された速報馬体重（``parse.weights_asof``）を用いて、static テーブルの馬体重関連列を差し替える。
 
-    static: race_key, umaban ごと（build_static・build_static_g）。imputed: race_key, umaban, _hw_imputed（朝に近似で埋めたか）。
-    置き換えるのは、あとからの道筋で当日の馬体重から作られる列だけ:
+    static: race_key, umaban 単位の静的特徴量テーブル（build_static、build_static_g の結合結果）。
+    imputed: race_key, umaban, _hw_imputed（朝時点で仮補完したかどうかのフラグ）。
+    差し替え対象は当日馬体重に依存する以下の列のみ:
 
-    - horse_weight・weight_diff（features_v1、出走表の値そのまま）
-    - pr_hw_vs_mean（prerace_v1: 馬体重 − 過去 5 走の馬体重の平均）。過去の平均 pr_hw_mean（build_static_g）から作り直す。
-      平均がない馬（過去の馬体重がない）は、あとからの道筋と同じく欠損のまま。
+    - horse_weight、weight_diff（features_v1）
+    - pr_hw_vs_mean（prerace_v1: 当日馬体重 - 過去 5 走平均馬体重）。保持しておいた過去平均 pr_hw_mean から再計算する。
+      過去馬体重がない馬はオフライン再計算と同様に欠損のまま残す。
 
-    返り値: (置き換えた static, race_key・umaban・hw_imputed・hw_announced)。hw_imputed は「近似のまま」の印
-    （発表があれば、計量不能などで値が欠損でも False。あとからの道筋も欠損になるため）。
+    返り値: (更新済み static, race_key・umaban・hw_imputed・hw_announced のフラグ表)。
+    hw_imputed は「未発表のため仮補完のまま」を示す（発表があれば計量不能で欠損値であっても False とする）。
     """
     k = ["race_key", "umaban"]
     ww = w.select(*k, _hw_new="horse_weight", _wd_new="weight_diff", _ann=pl.lit(True)).with_columns(
@@ -117,7 +118,7 @@ def apply_weights(static: pl.DataFrame, imputed: pl.DataFrame, w: pl.DataFrame) 
 # --- 0B14: 天候・馬場（WE） ------------------------------------------------------------
 
 def parse_weather(files: list[tuple[Path, datetime]], layouts: dict[str, Layout]) -> pl.DataFrame:
-    """WE から (場の race_key の先頭 10 桁, 発表時刻, 最初に記録した時刻, 天候, 芝, ダート)。空白・0 は欠損。"""
+    """WE レコードから (競馬場単位キー=race_key 先頭 10 桁, 発表時刻, 初回記録時刻, 天候, 芝馬場, ダート馬場) を抽出する。空白および 0 は欠損扱い。"""
     first = P._first_captures(files, "WE")
     if not first:
         return pl.DataFrame(schema={"venue_key": pl.String, "announced_at": pl.Datetime("us"),
@@ -136,7 +137,7 @@ def parse_weather(files: list[tuple[Path, datetime]], layouts: dict[str, Layout]
 
 
 def weather_asof(we: pl.DataFrame, venue_key: str, cutoff: datetime) -> dict[str, str | None]:
-    """cutoff までに記録した WE を発表順に当て、項目ごとに最後の値（空白は前の値のまま）。"""
+    """cutoff までに記録された WE を発表順に適用し、項目ごとの最新値を返す（空白項目は直前の値を維持）。"""
     out = {"weather_code": None, "turf_going_code": None, "dirt_going_code": None}
     for r in we.filter((pl.col("venue_key") == venue_key) & (pl.col("captured_at") <= cutoff)).iter_rows(named=True):
         for k in out:
@@ -145,28 +146,28 @@ def weather_asof(we: pl.DataFrame, venue_key: str, cutoff: datetime) -> dict[str
     return out
 
 
-# --- 履歴の特徴量（朝に 1 回） ---------------------------------------------------------
+# --- 履歴特徴量の事前構築（開催日朝に 1 回実行） ---------------------------------------
 
-FINAL_KUBUN = ("7", "9")   # races の data_kubun: 成績（月曜）・中止
+FINAL_KUBUN = ("7", "9")   # races の data_kubun: 確定成績（7）、開催中止（9）
 
 
 def work_dir_with_today(real: Path, work: Path, races_today: pl.DataFrame, entries_today: pl.DataFrame,
                         history_until=None, training_until=None) -> Path:
-    """processed の表 + 当日の行の作業用 DATA_DIR を作る。大きくて変えない表はシンボリックリンク。
+    """前日までの processed に当日分を結合した作業用ディレクトリを構築する。変更不要な大容量テーブルはシンボリックリンクで参照する。
 
-    当日より前の日だけを processed から残す（当日以降の行は入れない）。本物のファイルは書き換えない。
-    history_until（日付）を渡すと、それより後の結果も入れない（再生で、当日の processed の範囲に合わせるため）。
-    training_until（日付）を渡すと、調教の表もその日までにする（同じく再生用）。
-    過去のレースは成績（データ区分 7）・中止（9）の版だけ。木曜以降に races まで作り直すと、前日以前の出走表だけの版
-    （データ区分 1〜6）が processed に入るが、学習の履歴にはそういう行がないので入れない（2026-11-16 まではすべて 7 か 9）。
+    processed からは当日より前の開催日のみを取り込み、本番ファイルは一切書き換えない。
+    history_until を指定するとその日付までの結果のみを含める（リプレイ検証で当時の processed 範囲を再現する用途）。
+    training_until を指定すると調教テーブルもその日付までに制限する（同様にリプレイ検証用）。
+    過去レースは確定成績（7）と中止（9）のみを残す。木曜以降の差分更新で入った出走表データ（1〜6）は
+    学習用履歴には含まれないため除外する。
     """
     work = Path(work)
     if work.resolve() == Path(real).resolve():
-        raise ValueError("作業用の DATA_DIR が本物と同じ")
+        raise ValueError("作業用ディレクトリと本番の processed ディレクトリが同一です")
     (work / "derived").mkdir(parents=True, exist_ok=True)
     day = races_today["date"].min()
     races = pl.read_parquet(real / "races.parquet").filter((pl.col("date") < day) & pl.col("data_kubun").is_in(FINAL_KUBUN))
-    if history_until is not None:   # 再生で、当日に実際に持っていた processed の範囲に合わせる
+    if history_until is not None:   # リプレイ検証時に、当日朝時点で保有していた processed の範囲へ合わせる
         races = races.filter(pl.col("date") <= history_until)
     ent = pl.read_parquet(real / "entries.parquet").join(races.select("race_key"), on="race_key", how="semi")
     pl.concat([races, races_today.select(races.columns).cast(races.schema)]).write_parquet(work / "races.parquet")
@@ -183,7 +184,7 @@ def work_dir_with_today(real: Path, work: Path, races_today: pl.DataFrame, entri
 
 
 def build_static(work: Path, race_keys: list[str]) -> pl.DataFrame:
-    """当日のレースの履歴の特徴量（features_v1・history_v2・rating_v1）。race_key, umaban ごと。"""
+    """当日レースに対する履歴系特徴量（features_v1、history_v2、rating_v1）を race_key, umaban 単位で構築する。"""
     from trifecta import frame as S
     from trifecta.features import hist2 as H2
     from trifecta.features import rating as FR
@@ -195,8 +196,8 @@ def build_static(work: Path, race_keys: list[str]) -> pl.DataFrame:
     v1 = v1.join(keys, on="race_key", how="semi").select("race_key", "horse_id", *F.FEATURES)
     d = H2.base(work)
     today = pl.col("race_key").is_in(race_keys)
-    # 当日の行は結果がない。その日の分は「前日までの累積」から引かれるだけなので 0 にしておく
-    # （null のままだと _entity_prior の日ごとの集計にその日の行ができず、当日の値が欠損になる）
+    # 当日行には結果がないため 0 を設定しておく（日次集計で当日分は前日までの累積から差し引かれるだけだが、
+    # null のままだと _entity_prior の日次グループに行が生成されず当日値が欠損になる）
     d = d.with_columns(resid=pl.when(today).then(0.0).otherwise(pl.col("resid")),
                        beat_pop=pl.when(today).then(0.0).otherwise(pl.col("beat_pop")))
     h2 = H2.build(d).join(keys, on="race_key", how="semi")
@@ -208,13 +209,13 @@ def build_static(work: Path, race_keys: list[str]) -> pl.DataFrame:
 
 
 def build_static_g(work: Path, race_keys: list[str], day) -> pl.DataFrame:
-    """prerace_v1・pedigree_v1 の当日の行。race_key, umaban ごと。
+    """当日レースに対する prerace_v1 および pedigree_v1 特徴量を race_key, umaban 単位で構築する。
 
-    作業用の DATA_DIR（processed の表の前日まで + 当日の出走表）から、あとからの道筋と同じ関数で作る。
-    prerace_v1 は build_years と同じく当日のレースだけを対象に build_covariates を呼ぶ（調教は train_date < レースの日、
-    過去のレースは date < レースの日）。pedigree_v1 はレースの日より前の着順・確定オッズだけを使う（当日の行は結果が空）。
-    出走表の馬体重は朝には近似なので、pr_hw_vs_mean は近似の馬体重から作られる。判断の時刻に 0B11 の発表で置き換えるため、
-    過去 5 走の馬体重の平均 pr_hw_mean（= 馬体重 − pr_hw_vs_mean。モデルの特徴量ではない）も残す（``apply_weights``）。
+    作業用ディレクトリ（前日までの processed + 当日出走表）に対し、オフライン再計算と同一の関数を適用する。
+    prerace_v1 は当日レースのみを対象に build_covariates を実行する（調教は train_date < レース日、過去走は date < レース日）。
+    pedigree_v1 はレース日より前の着順と確定オッズのみを参照する（当日行の結果列は null）。
+    朝時点の馬体重は仮補完値のため pr_hw_vs_mean も仮値となるが、判断時刻に 0B11 で差し替えられるよう
+    過去 5 走平均馬体重 pr_hw_mean（モデル特徴量外）を併せて保持する（``apply_weights`` で使用）。
     """
     from datetime import timedelta as _td
 
@@ -238,23 +239,21 @@ def build_static_g(work: Path, race_keys: list[str], day) -> pl.DataFrame:
 
 
 def prerace_rows(cov: pl.DataFrame) -> pl.DataFrame:
-    """build_covariates の表から prerace_v1 の列（features_prerace.build_years と同じ）と、過去 5 走の馬体重の平均 pr_hw_mean。
+    """build_covariates の出力から prerace_v1 の特徴量列（prerace.build_years と同一）と過去 5 走平均馬体重 pr_hw_mean を抽出する。
 
-    pr_hw_mean = 馬体重 − hw_vs_mean。hw_vs_mean = 馬体重 − 平均 は浮動小数の引き算で丸めが入らない（2 つの値が 2 倍以内）ので、
-    戻した平均も元の値と同じになる。
+    pr_hw_mean = horse_weight - hw_vs_mean。2 値が近いため浮動小数点減算の丸め誤差は生じず、元の平均値を厳密に復元できる。
     """
     from trifecta.features import prerace as FP
     return cov.select("race_key", pl.col("umaban").cast(pl.Int16), *[pl.col(src).alias(c) for c, (src, _) in FP.FEATURES.items()],
                       pr_hw_mean=pl.col("horse_weight") - pl.col("hw_vs_mean"))
 
 
-# --- pace_v1 ------------------------------------------------------------------------
+# --- 展開特徴量（pace_v1） -----------------------------------------------------------
 #
-# features_pace.build_pace と同じ関数を、作業用の DATA_DIR（processed の表の前日まで + 当日の出走表）に当てる。
-# 4 つのブロックのうち、1（馬の過去 n_hist 走の脚質）と 3（前日までのコースの傾向）は出走馬の構成によらないので朝に 1 回作る。
-# 2（その日のメンバーの構成）と 4（似た展開での成績。その日の側 hi はメンバーの構成で決まる）は、判断の時刻に見えていた
-# 出走馬（取消を除き、単勝オッズのある馬）で作り直す（``pace_at_decision``）。あとからの道筋は実際に出走した馬で作るので、
-# 判断のあとの取消がなければ同じ値になる（あれば、そのレースは horse_set_mismatch で見送られる）。
+# trifecta.features.pace.build_pace と同一の処理を作業用ディレクトリ（前日までの processed + 当日出走表）へ適用する。
+# 4 ブロックのうち、1（各馬の過去 n_hist 走の脚質）と 3（前日までのコース傾向）は出走メンバーに依存しないため朝に 1 回だけ計算する。
+# 2（当日メンバー構成）と 4（類似展開での成績）は、判断時刻に有効な出走馬（取消除外かつ単勝オッズ有効）のみで再計算する（``pace_at_decision``）。
+# 判断時刻後の出走取消がなければオフライン再計算と一致し、取消が発生した場合は horse_set_mismatch で見送られる。
 
 PACE_HORSE_COLS = ("pc_early_mean", "pc_early_last", "pc_lead_rate", "pc_nige_rate", "pc_front_rate", "pc_gain_mean",
                    "pc_n_hist", "pc_course_front_adv", "pc_course_n_log", "pc_bias_front_adv", "pc_style_fit", "pc_bias_fit")
@@ -262,9 +261,9 @@ PACE_HIST_COLS = ("horse_id", "date", "race_key", "pc_fld_front_frac", "_fin")
 
 
 def build_static_pace(work: Path, race_keys: list[str], pc) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """朝に 1 回: (当日の行の 1・3 のブロック, 当日に走る馬の過去 n_sim 走の (その日の構成の期待割合, 着順の百分位))。
+    """朝に 1 回実行し、(当日行のブロック 1・3, 当日出走馬の過去 n_sim 走履歴) を返す。
 
-    当日の行は結果が空（作業用の DATA_DIR）。build_pace はその日の結果を当日の列に使わない（tests/test_features_pace.py）。
+    作業用ディレクトリ上の当日行は結果が null であり、build_pace は当日結果を当日特徴量に使用しない。
     """
     from trifecta.features import pace as FPC
 
@@ -284,7 +283,7 @@ def build_static_pace(work: Path, race_keys: list[str], pc) -> tuple[pl.DataFram
 
 
 def pace_at_decision(today: pl.DataFrame, hist: pl.DataFrame, race_key: str, umaban: set[int], pc) -> pl.DataFrame:
-    """判断の時刻の出走馬 umaban で、そのレースの pace_v1 の全列（race_key, umaban, FEATURES）を作る。"""
+    """判断時刻に有効な出走馬集合 umaban から、対象レースの pace_v1 全特徴量を生成する。"""
     from trifecta.features import pace as FPC
 
     t = today.filter((pl.col("race_key") == race_key) & pl.col("umaban").is_in(sorted(int(u) for u in umaban)))
@@ -300,7 +299,7 @@ def pace_at_decision(today: pl.DataFrame, hist: pl.DataFrame, race_key: str, uma
 
 
 def relative_columns(df: pd.DataFrame) -> pd.DataFrame:
-    """レース内の相対値を、判断の時点の出走馬だけで計算し直す（features.build_features・features_rating と同じ式）。"""
+    """レース内相対値および Elo 相対特徴量を判断時刻の出走馬集合のみで再計算する（v1.build_features、rating.build と同一式）。"""
     g = df.groupby("race_key")
     df["n_runners"] = g["umaban"].transform("size").astype(float)
     df["umaban_rel"] = df["umaban"].astype(float) / df["n_runners"]
@@ -323,11 +322,11 @@ def relative_columns(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-# --- 判断の時刻に見えていたオッズ --------------------------------------------------------
+# --- 判断時刻に参照可能なオッズの読み込み ------------------------------------------------
 
 def race_files(raw_root: Path, date: str, race_key: str, fetch_log: dict | None, now: datetime | None = None
                ) -> list[tuple[Path, datetime]]:
-    """そのレースの 0B30 の記録（パス, 記録した時刻）。now があれば、その時刻までに記録したものだけ。"""
+    """対象レースの 0B30 記録を (ファイルパス, 記録時刻) の時刻順リストで返す。now 指定時は now 以前のファイルのみ。"""
     d = Path(raw_root) / P.ODDS_SPEC / date
     fs = [(p, P.capture_time(p, fetch_log)[1]) for p in sorted(d.glob(f"{race_key}_*.txt"))]
     if now is not None:
@@ -336,15 +335,15 @@ def race_files(raw_root: Path, date: str, race_key: str, fetch_log: dict | None,
 
 
 def visible(files: list[tuple[Path, datetime]], cutoff: datetime) -> list[tuple[Path, datetime]]:
-    """先読みをしない規則: captured_at <= cutoff の記録だけ。"""
+    """リーク防止フィルタ: captured_at <= cutoff の記録のみを返す。"""
     return [x for x in files if x[1] <= cutoff]
 
 
 def market_inputs(tables: dict[str, pl.DataFrame], cutoff: datetime) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """parse の表から、cutoff までに記録した版だけで odds_ts_win と odds_ts_quinella_snap の形の表を作る。
+    """parse 済みテーブルから、cutoff までに記録された版のみで odds_ts_win と odds_ts_quinella_snap 相当のテーブルを作成する。
 
-    odds_ts_win は中間オッズ（データ区分 1）の版ごと。quinella_snap の snap N は build.select_snapshots と同じく
-    「中間で announced_at <= post_at − N 分の最後の発表」で、ここでは記録した版の中から選ぶ（呼ぶ側が post_at を足す）。
+    odds_ts_win は中間オッズ（データ区分 1）の各版を保持する。
+    馬連スナップショットの選定規則は build.select_snapshots と同じく「中間オッズで announced_at <= post_at - N 分の最新発表」とする。
     """
     cap = tables["captures"].filter(pl.col("captured_at") <= cutoff)
     v1 = (cap.filter((pl.col("rtype") == "O1") & (pl.col("data_kubun") == INTERMEDIATE))
@@ -357,7 +356,7 @@ def market_inputs(tables: dict[str, pl.DataFrame], cutoff: datetime) -> tuple[pl
 
 
 def quinella_snaps(q: pl.DataFrame, post_at: dict[str, datetime]) -> pl.DataFrame:
-    """馬連の版から snap 10・30・60 を選ぶ（中間で announced_at <= post_at − N 分の最後の発表）。"""
+    """馬連オッズの各版から snap 10、30、60 分前（中間オッズで announced_at <= post_at - N 分の最新発表）を抽出する。"""
     if q.height == 0:
         return q.with_columns(snap=pl.lit(None, pl.String))
     q = q.with_columns(post_at=pl.col("race_key").replace_strict(post_at, return_dtype=pl.Datetime("us")))
@@ -371,7 +370,7 @@ def quinella_snaps(q: pl.DataFrame, post_at: dict[str, datetime]) -> pl.DataFram
 
 
 def write_market_dir(mdir: Path, races: pl.DataFrame, win: pl.DataFrame, qsnap: pl.DataFrame) -> Path:
-    """市場の特徴量のコードが読む形（races.parquet・odds_ts_win・odds_ts_quinella_snap）の小さな DATA_DIR。"""
+    """市場特徴量モジュールが読み込める構成（races.parquet、odds_ts_win、odds_ts_quinella_snap）の一時ディレクトリを作成する。"""
     if mdir.exists():
         shutil.rmtree(mdir)
     (mdir / "odds_ts_win" / "year=2026").mkdir(parents=True)
@@ -386,7 +385,7 @@ def write_market_dir(mdir: Path, races: pl.DataFrame, win: pl.DataFrame, qsnap: 
 
 
 def market_features(mdir: Path) -> pl.DataFrame:
-    """market_v1・v2・v3（決定時刻 10 分前）を、mdir の表から同じコードで作る。"""
+    """一時ディレクトリ mdir のオッズから、オフラインと同一コードで market_v1〜v3（発走 10 分前）を生成する。"""
     from trifecta.features import market as FM
     from trifecta.features import market3 as FM3
 
@@ -400,7 +399,7 @@ def market_features(mdir: Path) -> pl.DataFrame:
 
 
 def decision_odds(win: pl.DataFrame, post_at: dict[str, datetime], minutes: int = 10) -> pl.DataFrame:
-    """p_mkt に使う単勝オッズ（market_odds.pre_deadline_odds と同じ: 中間で announced_at <= post − N 分の最後の発表）。"""
+    """p_mkt 算出用の単勝オッズを取得する（market_odds.pre_deadline_odds と同じく中間オッズの announced_at <= post - N 分の最新発表）。"""
     w = win.with_columns(post_at=pl.col("race_key").replace_strict(post_at, return_dtype=pl.Datetime("us")))
     w = w.filter(pl.col("announced_at") <= pl.col("post_at") - pl.duration(minutes=minutes))
     w = w.filter(pl.col("announced_at") == pl.col("announced_at").max().over("race_key"))
@@ -410,7 +409,7 @@ def decision_odds(win: pl.DataFrame, post_at: dict[str, datetime], minutes: int 
 # --- 予測 ---------------------------------------------------------------------------
 
 def model_frame(X: pd.DataFrame, feats: list[str], cats: dict) -> pd.DataFrame:
-    """Booster に渡す表: カテゴリは学習時の水準（Booster に保存されている）、他は float。"""
+    """Booster 入力用の DataFrame を整形する。カテゴリ列は Booster 保存済みの学習時水準を適用し、その他は float へ変換する。"""
     Xf = X[feats].copy()
     for c in feats:
         if c in cats:
@@ -427,7 +426,7 @@ def _categorical() -> list[str]:
 
 def assemble(static: pl.DataFrame, market: pl.DataFrame, odds: pl.DataFrame, live_umaban: dict[str, set[int]],
              weather: dict[str, dict], k: float) -> pd.DataFrame:
-    """判断の時点の出走馬の特徴量の表（search.load_frame と同じ列）。p_mkt は power_fit(k)、ctx も足す。"""
+    """判断時刻に有効な出走馬の特徴量テーブルを組み立てる（trifecta.frame.load_frame と同一スキーマ）。power_fit(k) による p_mkt と ctx を付与する。"""
     from trifecta import frame as S
     from trifecta.features import market_odds as mo
 
@@ -451,15 +450,13 @@ def assemble(static: pl.DataFrame, market: pl.DataFrame, odds: pl.DataFrame, liv
     return S.add_ctx(pdf)
 
 
-# --- その場の判断の台帳 -----------------------------------------------------------------
+# --- 当日判定台帳（append-only） -------------------------------------------------------
 
 LIVE_KINDS = ("decisions", "bets", "preds", "features")
 
 
 class LiveLedger:
-    """その場の判断の台帳。``<root>/<YYYYMMDD>/<kind>/<race_key>_N<offset>.parquet`` を 1 回だけ書く（書き換えない）。
-
-    """
+    """当日判定台帳。``<root>/<YYYYMMDD>/<kind>/<race_key>_N<offset>.parquet`` を一度だけ書き出し、上書きを禁止する。"""
 
     def __init__(self, root: Path, date: str):
         self.root = Path(root) / date
@@ -474,7 +471,7 @@ class LiveLedger:
     def write(self, kind: str, race_key: str, offset: int, df: pl.DataFrame) -> Path:
         p = self.path(kind, race_key, offset)
         if p.exists():
-            raise FileExistsError(f"{p} がすでにある。台帳は書き換えない")
+            raise FileExistsError(f"{p} は既に存在します。判定台帳は上書きできません")
         p.parent.mkdir(parents=True, exist_ok=True)
         (df if df.width else pl.DataFrame(schema={"race_key": pl.String})).write_parquet(p)
         return p

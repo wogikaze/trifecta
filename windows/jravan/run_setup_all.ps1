@@ -1,6 +1,6 @@
-﻿# セットアップ（全種別）を計画の順に実行する。docs/data-acquisition.md「初回の一括取得」
-$root = if ($env:JV_ROOT) { $env:JV_ROOT } else { 'C:\trifecta\jra-van' }   # 取得の置き場所（環境変数 JV_ROOT で変える）
-# 済んだ単位はマニフェストで飛ばすので、途中で止まっても再実行すれば続きから。
+﻿# 全種別のセットアップデータを順に一括取得する（手順は docs/data-acquisition.md を参照）
+$root = if ($env:JV_ROOT) { $env:JV_ROOT } else { 'C:\trifecta\jra-van' }   # データ保存先ルート（環境変数 JV_ROOT で変更可能）
+# 取得済み単位はマニフェストでスキップされるため、途中で中断しても再実行すれば続きから再開できる
 $ErrorActionPreference = 'Continue'
 $env:PYTHONIOENCODING = 'utf-8'
 Set-Location "$root\scripts"
@@ -25,7 +25,7 @@ Run @('SNPN', '2004', "$year")
 Run @('SNAP', '2004', "$year")
 Run @('SLOP', '2003', "$year")
 if ((Run @('WOOD', '--all', '--from', '20210701000000')) -ne 0) {
-    # option 4 で -301 になる報告がある（crossclub_lab）。option 1 で取り直す
+    # WOOD は option 4 で -301（認証エラー）となる場合があるため、失敗時は option 1 で再取得する
     Run @('WOOD', '--all', '--from', '20210701000000', '--option', '1')
 }
 Run @('MING', '2001', "$year")

@@ -1,12 +1,13 @@
-"""学習の表（母集団 + 特徴量）と、レース内ソフトマックスの LightGBM の学習。
+"""学習用テーブル（母集団 + 全特徴量）の構築と、レース内ソフトマックス LightGBM の学習処理。
 
-    load_frame(split, holdout_from, extra=[...]) -> pandas の表（1 行 1 出走、日付順）
-    feature_list(blocks_or_columns, pdf) -> 特徴量の列
-    train(pdf, cfg, seed) -> (全行の補正 f, 情報)
+    load_frame(split, holdout_from, extra=[...]) -> pandas.DataFrame（1 行 1 出走、日付順）
+    feature_list(blocks_or_columns, pdf) -> 実際に存在する特徴量列のリスト
+    train(pdf, cfg, seed) -> (全行に対する補正値 f, 学習メタ情報)
 
-特徴量のブロック:
-  v1（features_v1）、market_v1・market_v2（10 分前までの単勝・馬連）、market_v3（馬連・複勝から逆算した強さ）、
-  history_v2、rating_v1、ctx（10 分前の市場の形）、prerace_v1（調教・適性など）、pedigree_v1（血統）、pace_v1（展開）。
+特徴量ブロック一覧:
+  v1（features_v1）、market_v1・market_v2（発走 10 分前までの単勝・馬連推移）、market_v3（馬連・複勝から逆算した強さ）、
+  history_v2（過去の市場予測乖離）、rating_v1（Elo レーティング）、ctx（10 分前市場の分布構造）、
+  prerace_v1（調教・コース適性など）、pedigree_v1（血統）、pace_v1（展開）。
 """
 
 from __future__ import annotations
@@ -44,7 +45,7 @@ CTX = {
 
 
 def add_ctx(pdf: pd.DataFrame) -> pd.DataFrame:
-    """レースの市場の形（10 分前の p_mkt だけから作る）。"""
+    """発走 10 分前の市場確率 p_mkt のみから、レース単位の市場構造特徴量（ctx_*）を算出する。"""
     p = pdf["p_mkt"].clip(lower=1e-12)
     g = pdf.groupby(RACE)["p_mkt"]
     pdf["ctx_entropy"] = (-(p * np.log(p))).groupby(pdf[RACE]).transform("sum")
@@ -56,7 +57,7 @@ def add_ctx(pdf: pd.DataFrame) -> pd.DataFrame:
 
 
 def blocks() -> dict[str, list[str]]:
-    """特徴量のブロック。*_LATE は決定時刻が 10 分前より後のときだけ表にある列で、ないときは feature_list が落とす。"""
+    """特徴量ブロック名から列名リストへの対応表を返す。*_LATE は判断時刻が発走 10 分前より遅い場合のみ存在する列で、該当しない場合は feature_list 側で除外される。"""
     return {"v1": list(F.FEATURES), "market_v1": [*FM.FEATURES, *FM.FEATURES_LATE], "history_v2": list(H2.FEATURES),
             "rating_v1": list(FR.FEATURES),
             "market_v2": [*FM.FEATURES2, *FM.FEATURES2_LATE], "market_v3": [*FM3.FEATURES3, *FM3.FEATURES3_LATE],
@@ -65,9 +66,9 @@ def blocks() -> dict[str, list[str]]:
 
 
 def load_frame(split: dict, holdout_from: str, extra: list[pl.DataFrame] | None = None) -> pd.DataFrame:
-    """母集団に特徴量を結合した表。日付・race_key・umaban の順。
+    """母集団に全特徴量ブロックを結合した学習用 DataFrame を返す（date、race_key、umaban 順）。
 
-    カテゴリの水準は holdout 以外の行だけから決める（holdout にしかない水準は欠損になる）。
+    カテゴリ列の水準は holdout 以外の行のみから決定する（holdout にしか現れない水準は欠損扱いとなる）。
     """
     base, _ = POP.load_population(split, holdout_from)
     base = base.with_columns(pl.col("umaban").cast(pl.Int16))
@@ -103,7 +104,7 @@ def load_frame(split: dict, holdout_from: str, extra: list[pl.DataFrame] | None 
 
 
 def feature_list(names: list[str], pdf: pd.DataFrame) -> list[str]:
-    """ブロック名か列名の並びから、表にある特徴量の列（重複なし、並びは保つ）。"""
+    """ブロック名または列名のリストを展開し、pdf に存在する特徴量列を順序を保ったまま重複排除して返す。"""
     b = blocks()
     cols = []
     for name in names:
@@ -112,10 +113,11 @@ def feature_list(names: list[str], pdf: pd.DataFrame) -> list[str]:
 
 
 def train(pdf: pd.DataFrame, cfg: dict, seed: int, *, booster_out: list | None = None) -> tuple[np.ndarray, dict]:
-    """1 つの seed で、split == "train" の行で学習し、split == "valid" の行で early stopping する。
+    """指定 seed で split == "train" を学習し、split == "valid" で early stopping を行う。
 
-    目的関数はレース内ソフトマックス（同着は等分）、オフセットは log(cfg["init"] の列)。全行の補正 f（生のスコア）を返す。
-    cfg: features, init, params, num_boost_round, early_stopping_rounds, train_from。
+    目的関数はレース内ソフトマックス（同着は等分）、オフセットは log(cfg["init"]) を用いる。
+    全行に対する補正スコア f（raw score）と学習メタ情報を返す。
+    cfg 必須キー: features, init, params, num_boost_round, early_stopping_rounds, train_from。
     """
     feats = feature_list(cfg["features"], pdf)
     cats = [c for c in F.CATEGORICAL if c in feats]

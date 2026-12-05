@@ -1,11 +1,11 @@
-"""投票の台帳（sqlite）と買い目。判断の台帳の WFN の馬を、WFK の賭け金に置き換えて 1 レース 1 回だけ予約する。
+"""投票台帳（SQLite）と投票候補の管理。判定台帳の WFN 選定馬に対し、WFK の賭け金を算出して 1 レース 1 回のみ予約する。
 
-- ``proposals(day, ledger_root, schedule)``: 判断の台帳（bets）の当日の WFN の馬をレースごとにまとめる。
-- ``target_rows(report, now)``: 発走 1 分前より前のレースの買い目の行。
-- ``reserve(connection, report, now, spec, balance)``: 余裕（開始時からの累計赤字の上限 + 精算済みの損益 − 結果待ち）で
-  WFK の賭け金を決め直し、上限（1 レース・1 日・累計赤字・即PAT の購入限度額）を確かめて orders に予約する。
-  結果待ちは全額の損として数える。
-- ``reconcile(connection, race_key, paid, returned, now)``: 即PAT の投票履歴で確かめた購入額・払戻を記録する。
+- ``proposals(day, ledger_root, schedule)``: 当日の判定台帳（bets）から WFN の選定馬をレース単位で集約する。
+- ``target_rows(report, now)``: 発走 1 分前より前のレースに属する買い目行を抽出する。
+- ``reserve(connection, report, now, spec, balance)``: 資金余力（累計赤字上限 + 精算済み損益 - 未確定の投票額）から
+  WFK の賭け金を計算し、上限（1 レース、1 日、累計赤字、即PAT 購入限度額）を検証したうえで orders テーブルへ予約登録する。
+  未確定の投票額は全額損失として保守的に計上する。
+- ``reconcile(connection, race_key, paid, returned, now)``: 即PAT の投票履歴で確定した購入額と払戻額を台帳へ記録する。
 """
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def init_book(connection) -> None:
 
 
 def proposals(day: str, ledger_root: Path, schedule: dict[str, object] | None = None, mode: str = "live") -> dict:
-    """当日の判断の台帳の WFN の馬。レースごとに tickets（馬番・WFN の賭け金・p・p_10・オッズ・EV）。"""
+    """当日の判定台帳から WFN 選定馬を読み込み、レースごとの tickets（馬番、WFN 基準額、p、p_10、オッズ、EV）にまとめる。"""
     folder = Path(ledger_root) / day / "bets"
     frames = []
     for path in folder.glob(f"{day}*_N*.parquet"):
@@ -70,7 +70,7 @@ def proposals(day: str, ledger_root: Path, schedule: dict[str, object] | None = 
 
 
 def target_rows(report: dict, now: datetime) -> list[tuple]:
-    """当日の、発走 1 分前より前のレースの買い目の行 (race_key, 馬番)。"""
+    """当日開催かつ発走 1 分前より前のレースについて、(race_key, 馬番) のリストを返す。"""
     if report["date"] != now.strftime("%Y%m%d"):
         raise ValueError("当日の台帳を指定してください")
     rows = []
@@ -98,7 +98,7 @@ def limit_reason(stake: float, spent_today: float, spec: K.WFKSpec) -> str | Non
 
 
 def size_tickets(race: dict, rows: list[tuple], spec: K.WFKSpec, room: float, spent: float) -> list[tuple]:
-    """(race_key, 馬番) の行を (race_key, 馬番, 円) に。WFK の賭け金で、0 円の馬は落とす。"""
+    """(race_key, 馬番) のリストに WFK の賭け金を付与し、(race_key, 馬番, 円) のリストを返す（0 円の馬は除外）。"""
     by_horse = {t["horse"]: t for t in race["tickets"]}
     chosen = [by_horse[h] for _, h in rows]
     stakes = K.race_stakes(spec, [t["p"] for t in chosen], [t["p_10"] for t in chosen], [t["odds"] for t in chosen],
@@ -117,7 +117,7 @@ def balance_state(connection, day: str) -> dict:
 
 def reserve(connection, report: dict, now: datetime, spec: K.WFKSpec, balance: int | None = None
             ) -> tuple[list[tuple], dict, dict]:
-    """各レースを 1 回だけ予約する。返り値: (買い目の行 (race_key, 馬番, 円), 見送ったレースと理由, 残高の状態)。"""
+    """各レースを 1 回のみ予約登録する。返り値: (買い目行 (race_key, 馬番, 円), 見送りレースと理由, 残高状態)。"""
     init_book(connection)
     candidates = target_rows(report, now)
     by_key = {race["race_key"]: race for race in report["races"]}
@@ -153,7 +153,7 @@ def reserve(connection, report: dict, now: datetime, spec: K.WFKSpec, balance: i
 
 
 def reconcile(connection, race_key: str, paid: int, returned: int, now: datetime) -> None:
-    """即PAT の投票履歴で確かめた購入額と払戻・返還の合計を記録する。"""
+    """即PAT の投票履歴で確認した購入額および払戻・返還合計額を台帳へ記録する。"""
     if not re.fullmatch(r"[0-9]{16}", race_key) or paid < 0 or paid % 100 or returned < 0 or (not paid and returned):
         raise ValueError("レースIDと実際の購入・払戻額を確認してください")
     connection.execute("BEGIN IMMEDIATE")
@@ -167,7 +167,7 @@ def reconcile(connection, race_key: str, paid: int, returned: int, now: datetime
 
 
 def ipatgo_rows(rows: list[tuple]) -> list[tuple]:
-    """(race_key, 馬番, 円) → IPATGO の投票ファイルの行（日付, 競馬場, レース, TANSYO, NORMAL, "", 馬番, 円）。"""
+    """(race_key, 馬番, 円) を IPATGO の投票 CSV 行（日付, 競馬場, レース番号, TANSYO, NORMAL, "", 馬番, 円）へ変換する。"""
     output = []
     for key, horse, stake in rows:
         venue, race = int(key[8:10]), int(key[-2:])
@@ -178,7 +178,7 @@ def ipatgo_rows(rows: list[tuple]) -> list[tuple]:
 
 
 def publish_csv(path: Path, rows: list[tuple]) -> None:
-    """IPATGO の投票ファイル（cp932）を、書き終えてから置く（途中のファイルを読ませない）。"""
+    """IPATGO 用の投票 CSV（cp932）を書き終えてからアトミックに配置する（書き込み途中のファイルが読まれないようにする）。"""
     with tempfile.TemporaryDirectory(dir=path.parent) as directory:
         temp = Path(directory) / path.name
         with temp.open("w", encoding="cp932", newline="") as file:

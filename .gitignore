@@ -1,15 +1,15 @@
-# データ・モデル・状態（JRA-VAN の規約上、配れない）
+# データ・学習済みモデル・実行状態（JRA-VAN の規約上、再配布不可）
 /data/
 /models/
 *.parquet
 *.sqlite3
-# JRA-VAN の SDK・仕様書
+# JRA-VAN SDK および仕様書
 *.xlsx
 JV-Data*.csv
 # 認証情報
 .env
 *.env
-# Python
+# Python 生成物・キャッシュ
 __pycache__/
 *.pyc
 .venv/

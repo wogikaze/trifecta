@@ -1,6 +1,6 @@
-"""実投票の通知（任意）。環境変数 TRIFECTA_DISCORD_WEBHOOK があれば Discord に送る。
+"""自動投票の Discord 通知（任意）。環境変数 TRIFECTA_DISCORD_WEBHOOK が設定されている場合のみ送信する。
 
-URL はファイル・ログ・リポジトリに書かない。通知の失敗で投票を止めないため、例外は外に出さない。
+Webhook URL はファイル、ログ、リポジトリに記載しない。通知失敗によって投票処理を中断させないため、例外は内部で捕捉する。
 """
 from __future__ import annotations
 

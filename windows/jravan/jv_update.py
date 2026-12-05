@@ -1,9 +1,9 @@
-"""通常データ（option 1）の差分を取得する。
+"""通常データ（option 1）の日次差分を取得するスクリプト。
 
-前回の lastfiletimestamp（logs\\state_<dataspec>.json）を fromtime にして開き、
-返った lastfiletimestamp で state を更新する。
+前回の lastfiletimestamp（logs\\state_<dataspec>.json）を fromtime として JVOpen し、
+返却された最新の lastfiletimestamp で state ファイルを更新する。
 
-例:
+実行例:
   python jv_update.py RACE DIFN BLDN SNPN SLOP WOOD YSCH HOSN HOYU MING COMM TOKU
 """
 
@@ -19,7 +19,7 @@ import jvcommon as jc
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("dataspecs", nargs="+")
-    p.add_argument("--default-from", default=None, help="state が無いときの fromtime（既定: 1 年前）")
+    p.add_argument("--default-from", default=None, help="state ファイルが存在しない場合の fromtime（既定: 1 年前）")
     a = p.parse_args()
 
     jc.setup_logging("update")
@@ -35,7 +35,7 @@ def main() -> None:
         try:
             e = jc.fetch_unit(jv, "update", f"{ds}:{stamp}", ds, fromtime, 1, jc.RAW / ds / "update" / f"{stamp}.txt")
         except RuntimeError as err:
-            # 1 種別の失敗で残りを止めない。state は進めないので次回また同じ fromtime から取る
+            # 1 種別のエラーで後続種別を止めない。state は更新しないため次回も同じ fromtime から再取得される
             jc.log.error("%s: %s", ds, err)
             continue
         if e.get("status") == "ok" and e.get("lastfiletimestamp"):

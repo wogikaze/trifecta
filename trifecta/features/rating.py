@@ -1,8 +1,8 @@
-"""相手の強さを考えた馬のレーティング rating_v1（多頭の Elo）。1 行 = 1 レースの 1 出走馬。
+"""対戦相手の強さを反映した多頭 Elo レーティング特徴量 rating_v1（1 行 = 1 レース × 1 出走馬）。
 
-日付順に進め、**その日のレースの前に**全レースのレーティングを読み取り、その日の結果で更新する（同じ日の結果は使わない）。
-更新: 各馬の実際の得点 S = (n − 着順) / (n − 1)（中止・失格は 0）、期待得点 E = 他の馬との Elo の勝率の平均、
-R ← R + K·(S − E)。K は出走数が少ないほど大きい（K0 / (1 + runs / K_HALF)^0.5）。新馬は初期値 R0。
+開催日順に走査し、**当日レース開始前の時点**で全出走馬のレーティングを記録した後、当日全レースの結果で一括更新する（同日リークなし）。
+更新式: 実績スコア S = (n - 着順) / (n - 1)（中止・失格は 0）、期待スコア E = 他馬に対する Elo 勝率の平均とし、
+R <- R + K * (S - E) で更新する。学習率 K は出走数が少ないほど大きい（K0 / sqrt(1 + runs / K_HALF)）。未出走馬の初期値は R0。
 """
 
 from __future__ import annotations
@@ -69,7 +69,7 @@ def build(data_dir: Path = DATA_DIR) -> pl.DataFrame:
                 S = np.where(np.isnan(pos), 0.0, (n - pos) / (n - 1))
                 K = K0 / np.sqrt(1.0 + runs[idx] / K_HALF)
                 updates.append((idx, K * (S - E)))
-        for idx, dR in updates:  # その日の全レースを読み取ってから更新する
+        for idx, dR in updates:  # 当日の全レースの特徴量を記録し終えてからレーティングを一括更新する
             R[idx] += dR
             runs[idx] += 1
             for h, v in zip(idx, dR):

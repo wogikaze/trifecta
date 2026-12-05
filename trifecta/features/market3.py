@@ -1,27 +1,25 @@
-"""決定時刻（発走 10 分前）の馬連・複勝のオッズから逆算した各馬の強さ market_v3。1 行 = 1 レースの 1 馬番。
+"""判断時刻（発走 10 分前）の馬連・複勝オッズから Harville モデルで逆算した各馬の強さ特徴量 market_v3（1 行 = 1 レース × 1 馬番）。
 
-market_v1 の ``mk_q_vs_win`` は馬連の確率を馬ごとに足しただけの周辺確率だった。
-周辺確率は「2 着以内に来る確率」に近く、勝つ強さそのものではない。
-ここでは割引つき Harville（``betting/combos.py`` と同じ式）を逆に解く。
+market_v1 の ``mk_q_vs_win`` は馬連確率を単純に周辺化した値であり、厳密な勝率（1 着強度）とは異なる。
+本モジュールでは割引付き Harville モデルを逆解きして潜在的な勝率強度 s を推定する。
 
-    馬連: 強さ s（合計 1）から作った馬連の確率 Q_ij(s) が、オッズから作った確率 q_ij ∝ 1/o_ij に
-          最も近くなる s を、レースごとに KL(q‖Q) の最小化で求める（Fisher スコアリング）。
-    複勝: Harville の「k 着以内の確率」が、複勝オッズから作った確率（合計 k）に一致する s を反復で求める。
+    馬連: 強度 s（合計 1）から導かれる馬連確率 Q_ij(s) と観測確率 q_ij ∝ 1 / o_ij の KL(q‖Q) を
+          レースごとに Fisher スコアリングで最小化する。
+    複勝: Harville モデルによる k 着以内確率が複勝オッズ由来の目標確率（合計 k）と一致する s を反復法で求める。
 
-使う発表は ``announced_at <= post_at − N 分``（N = 10・30）のものだけ。
-馬連のスナップショットは snap の名前に頼らず、announced_at を予定の発走時刻と比べて捨てる。
-γ（2・3 着の割引）は定数で、betting-policies 実験が train の着順から当てはめた市場の値を丸めたもの。
+参照する発表は ``announced_at <= post_at - N 分``（N = 10、30）に限定する。
+馬連スナップショットはラベル名に依存せず announced_at と予定発走時刻の比較でリークを防ぐ。
+2・3 着の割引係数 γ は学習期間の着順データから推定・丸め済みの定数を用いる。
 
-    quinella_pairs(data_dir) -> 10・30 分前の馬連の組番ごとの 1/オッズ
-    fit_quinella(q) -> 1 つの頭数のレースをまとめて当てはめる
-    fit_place(target, k) -> 同じく複勝
-    build_v3(snap, pairs) -> 特徴量（列は FEATURES3）
-    load_market_v3(data_dir) -> キャッシュつきで build_v3 まで
+    quinella_pairs(data_dir) -> 10・30 分前の馬連組番別 1 / オッズ
+    fit_quinella(q) -> 同一頭数レースに対する馬連モデルのバッチ推定
+    fit_place(target, k) -> 同一頭数レースに対する複勝モデルのバッチ推定
+    build_v3(snap, pairs) -> market_v3 特徴量（列定義は FEATURES3）
+    load_market_v3(data_dir) -> キャッシュ参照付きで market_v3 を取得
 
-決定時刻は ``decision_minutes``（既定 10）で変えられる。10 のときの出力はこれまでと同じ。
-N < 10 のときは「10 分前」の列が N 分前の値になり（馬連は ``features_market.quinella_rows`` が選ぶ、
-``announced_at <= post_at − N 分`` の最後のスナップショット）、10 分前との差の列（FEATURES3_LATE）が加わる。
-30 分前の列はそのまま。キャッシュは ``market_v3_n<N>.parquet``。
+判断時刻は ``decision_minutes``（既定 10）で変更できる。
+N < 10 の場合、10 分前相当列は N 分前（``market.quinella_rows`` が選ぶ最新スナップショット）へ置き換わり、
+10 分前との差分列（FEATURES3_LATE）が追加される。30 分前関連列は不変。キャッシュは ``market_v3_n<N>.parquet`` へ分離する。
 """
 
 from __future__ import annotations
@@ -36,14 +34,14 @@ from trifecta.features.market_odds import DATA_DIR
 
 VERSION3 = "market_v3"
 SNAPS3 = (10, 30)  # 分。先頭が決定時刻
-G2, G3 = 0.86, 0.76  # 2・3 着の割引（betting-policies の market_train: 0.859・0.757 を丸めた定数）
-Q_ITERS = 25  # 馬連の当てはめの反復の上限
-Q_TOL = 1e-7  # 勾配の最大絶対値がこれ未満なら収束
-PL_ITERS = 60  # 複勝の当てはめの反復の上限
-PL_STEP = 0.7  # 複勝の反復の歩幅（logit の差に掛ける）
-PL_CLIP = (1e-5, 0.95)  # 複勝の確率の目標の範囲（上限を超える人気馬は上限に止め、残りを他の馬に配る）
-PLACE_K3_MIN, PLACE_K2_MIN = 8, 5  # 複勝が 3 着まで・2 着までになる頭数の下限
-BATCH = 1500  # 1 度に当てはめるレース数（メモリ: BATCH × n³ × 8 バイト）
+G2, G3 = 0.86, 0.76  # 2・3 着の割引係数（学習期間の市場データ推定値 0.859、0.757 を丸めた定数）
+Q_ITERS = 25  # 馬連モデル推定の最大反復回数
+Q_TOL = 1e-7  # 収束判定の勾配最大絶対値しきい値
+PL_ITERS = 60  # 複勝モデル推定の最大反復回数
+PL_STEP = 0.7  # 複勝モデル反復更新のステップ幅（logit 差分に乗じる係数）
+PL_CLIP = (1e-5, 0.95)  # 複勝目標確率のクリップ範囲（上限超過分は他馬へ再配分する）
+PLACE_K3_MIN, PLACE_K2_MIN = 8, 5  # 複勝 3 着払い・2 着払いが成立する最小出走頭数
+BATCH = 1500  # 1 バッチで同時推定するレース数（メモリ目安: BATCH × n^3 × 8 バイト）
 EPS = 1e-300
 
 FEATURES3: dict[str, str] = {
@@ -95,10 +93,10 @@ def _q_loss(q: np.ndarray, Q: np.ndarray) -> np.ndarray:
 
 
 def fit_quinella(q: np.ndarray, g2: float = G2, iters: int = Q_ITERS, tol: float = Q_TOL) -> dict[str, np.ndarray]:
-    """馬連の確率 q[r, i, j]（対称、対角 0、Σ_{i<j} = 1）に Harville の馬連を当てはめる。
+    """観測された馬連確率 q[r, i, j]（対称行列、対角 0、Σ_{i<j} = 1）に割引付き Harville モデルをフィットする。
 
-    θ（s = softmax θ）について −Σ q log Q(θ) を Fisher スコアリング（Levenberg 型の減衰つき）で最小化する。
-    返り値: theta, s, Q（当てはめた馬連の確率）, kl, converged。
+    θ（s = softmax(θ)）について -Σ q log Q(θ) を Levenberg 減衰付き Fisher スコアリングで最小化する。
+    返り値: theta, s, Q（推定馬連確率）, kl, converged。
     """
     R, n = q.shape[:2]
     eye = np.eye(n)
@@ -175,10 +173,10 @@ def fit_place(target: np.ndarray, k: int, g2: float = G2, g3: float = G3, iters:
 
 
 def place_target(v: np.ndarray, k: int, cap: float = PL_CLIP[1]) -> np.ndarray:
-    """1/複勝オッズ v[r, i] を、合計 k・各馬 cap 以下の確率にする。
+    """1 / 複勝オッズ v[r, i] を、レース内合計 k・各馬 cap 以下の目標確率へ正規化する。
 
-    単に k / Σv を掛けると、複勝オッズが下限（1.1 倍など）に張り付いた人気馬で 1 を超える。
-    超えた馬を cap に止め、残りの確率を他の馬に比例で配る（c を Σ min(c v, cap) = k になるように決める）。
+    単純に k / Σv を掛けると下限オッズ（1.1 倍など）に張り付いた人気馬で確率 1 を超えるため、
+    上限超過馬を cap に固定し、残余確率を他馬へ比例配分して Σ min(c * v, cap) = k を満たす c を求める。
     """
     c = k / v.sum(axis=1, keepdims=True)
     for _ in range(v.shape[1]):
@@ -287,7 +285,7 @@ def _fit_place_snap(snap: pl.DataFrame, tag: str) -> pl.DataFrame:
 
 
 def build_v3(snap: pl.DataFrame, pairs: pl.DataFrame, decision_minutes: int = DECISION_MIN) -> pl.DataFrame:
-    """snap は features_market.snapshots() の出力、pairs は quinella_pairs() の出力（同じ decision_minutes で作る）。"""
+    """snap は trifecta.features.market.snapshots()、pairs は quinella_pairs() の出力（同一 decision_minutes で生成）。"""
     lo = lambda c: pl.col(c).log()  # noqa: E731
     tags = tuple(str(s) for s in snaps3(decision_minutes))  # 決定時刻、30 分前（、N < 10 なら 10 分前）
     t0, t1 = tags[:2]

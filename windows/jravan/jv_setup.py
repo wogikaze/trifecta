@@ -1,11 +1,11 @@
-"""セットアップ（option 4）を dataspec × 年で取得する。
+"""セットアップデータ（option 4）を dataspec × 年単位で一括取得するスクリプト。
 
-例:
-  python jv_setup.py RACE 1986 2026     # 1 年ずつ。今年は今の時刻までで区切る
-  python jv_setup.py DIFN --all         # 期間指定できない種別は 1 回で取る
+実行例:
+  python jv_setup.py RACE 1986 2026     # 1 年ずつ取得（当年は現在時刻までで区切る）
+  python jv_setup.py DIFN --all         # 期間分割できない種別を一括取得
 
-出力: raw\\<dataspec>\\<年>.txt（--all のときは raw\\<dataspec>\\all.txt）。
-最後に返った lastfiletimestamp を logs\\state_<dataspec>.json に保存する（以後の差分取得の起点）。
+出力先: raw\\<dataspec>\\<年>.txt（--all 指定時は raw\\<dataspec>\\all.txt）。
+最終取得の lastfiletimestamp を logs\\state_<dataspec>.json へ保存し、以降の日次差分取得の起点とする。
 """
 
 from __future__ import annotations
@@ -44,9 +44,8 @@ def main() -> None:
         end = a.end or dt.date.today().year
         for year in range(a.start, end + 1):
             begin = f"{year}0101000000"
-            # 開発ガイド p.23 は「最後の 1 回は終了時刻を付けない」とするが、お試し中の RACE は
-            # 終了時刻なしの option 4 で -301（認証エラー）になった（2026-11-13）。最後の年は今の時刻で区切り、
-            # それ以降は jv_update.py（option 1）で差分を取る
+            # 終了時刻を指定しない option 4 の RACE 取得は一部環境で -301（認証エラー）となるため、
+            # 当年分は現在時刻で区切り、それ以降の差分は jv_update.py（option 1）で取得する
             stop = dt.datetime.now().strftime("%Y%m%d%H%M%S") if year == dt.date.today().year else f"{year + 1}0101000000"
             fromtime = f"{begin}-{stop}"
             unit = f"{a.dataspec}:{year}"

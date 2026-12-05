@@ -1,22 +1,20 @@
-"""決定時刻（発走 N 分前）までに見えている市場の特徴量 market_v1。1 行 = 1 レースの 1 馬番。
+"""判断時刻（発走 N 分前）までに観測可能な市場特徴量 market_v1 および market_v2（1 行 = 1 レース × 1 馬番）。
 
-すべて中間オッズ（データ区分 1）のうち ``announced_at <= post_at − 10 分`` の発表だけから作る。
-確定オッズ・10 分前より後の発表・当日の結果は使わない。
+すべて中間オッズ（データ区分 1）のうち ``announced_at <= post_at - 10 分`` の発表のみを使用する。
+確定オッズ、判断時刻より後の発表、当日レース結果は一切参照しない。
 
-    snapshots(data_dir) -> 10・15・20・30・60 分前と最初の中間オッズの単勝・複勝・票数（横持ち）
-    quinella_marginal(data_dir) -> 10 分前の馬連オッズから作った各馬の周辺確率
-    build(df_snap, df_q) -> 特徴量（列は FEATURES）
-    load_market_features(data_dir) -> キャッシュつきで build まで
+    snapshots(data_dir) -> 10、15、20、30、60 分前および初回中間オッズの単勝・複勝・票数（横持ち）
+    quinella_marginal(data_dir) -> 発走 10 分前の馬連オッズから算出した各馬の周辺確率
+    build(df_snap, df_q) -> market_v1 特徴量（列定義は FEATURES）
+    load_market_features(data_dir) -> キャッシュ参照付きで market_v1 を取得
 
-決定時刻は ``decision_minutes``（既定 10）で変えられる。10 のときの出力はこれまでと同じ。
-N < 10 のとき:
+判断時刻は ``decision_minutes``（既定 10）で変更できる。N < 10 を指定した場合の挙動は以下のとおり。
 
-- 「10 分前」と書いてある列はすべて「N 分前」（``announced_at <= post_at − N 分`` の最後の発表）の値になる。列名は変えない。
-- さかのぼる時点は絶対の時刻のまま（15・20・30・60 分前）。馬連のスナップショットが 10・30・60 分前にしかなく、
-  単勝と同じ時点で比べる特徴量（mk2_q_vs_win_30 など）があるため。
-- N より前で 15 分前より後の時点（10 分前、N < 5 なら 5 分前も）との差を、列を足して持つ（FEATURES_LATE・FEATURES2_LATE）。
-- 馬連は、スナップショットの名前に頼らず ``announced_at <= post_at − N 分`` を満たす最後のスナップショットを使う。
-- キャッシュは ``market_v1_n<N>.parquet`` のように別の名前に書く。
+- 10 分前相当の列はすべて N 分前（``announced_at <= post_at - N 分`` の最新発表）の値へ置き換わる（列名は維持）。
+- 過去比較用の参照時点は絶対時刻（15、20、30、60 分前）のまま維持する（馬連スナップショットの 10、30、60 分前と整合させるため）。
+- N 分前より前で 15 分前より後の時点（10 分前、N < 5 なら 5 分前）との差分列を FEATURES_LATE / FEATURES2_LATE として追加する。
+- 馬連はスナップショット名に依存せず、``announced_at <= post_at - N 分`` を満たす最新スナップショットを採用する。
+- キャッシュファイル名は ``market_v1_n<N>.parquet`` の形式で分離する。
 """
 
 from __future__ import annotations
@@ -59,7 +57,7 @@ FEATURES: dict[str, str] = {
 }
 
 
-# 決定時刻が 10 分前より後のときだけある列（N 分前と、10・5 分前の差）
+# 判断時刻が発走 10 分前より遅い場合（N < 10）のみ生成される追加列
 FEATURES_LATE: dict[str, str] = {
     "mk_d10": "log(10 分前のオッズ / N 分前のオッズ)（N < 10 のとき）",
     "mk_dprob10": "log(10 分前の比例正規化確率 / N 分前)（N < 10 のとき）",
@@ -69,7 +67,7 @@ FEATURES_LATE: dict[str, str] = {
 
 
 def snap_minutes(decision_minutes: int = DECISION_MIN) -> tuple[int, ...]:
-    """スナップショットをとる時点（分）。先頭が決定時刻。10 のときは SNAPS と同じ。"""
+    """スナップショット取得時点（分）のタプルを返す。先頭が判断時刻。10 の場合は SNAPS と一致する。"""
     n = int(decision_minutes)
     if not MIN_DECISION <= n <= MAX_DECISION:
         raise ValueError(f"decision_minutes は {MIN_DECISION}〜{MAX_DECISION}: {decision_minutes!r}")
@@ -77,7 +75,7 @@ def snap_minutes(decision_minutes: int = DECISION_MIN) -> tuple[int, ...]:
 
 
 def late_features(decision_minutes: int, table: dict[str, str] | None = None) -> list[str]:
-    """FEATURES_LATE などのうち、その決定時刻で作る列（名前の末尾の分が N より大きいもの）。"""
+    """FEATURES_LATE 等のうち、指定した判断時刻 N で生成対象となる列（末尾の分数が N より大きい列）を返す。"""
     table = FEATURES_LATE if table is None else table
     n = snap_minutes(decision_minutes)[0]
     return [c for c in table if int(re.search(r"(\d+)$", c).group(1)) > n]
@@ -95,9 +93,9 @@ def _derived(data_dir: Path) -> Path:
 
 
 def snapshots(data_dir: Path = DATA_DIR, decision_minutes: int = DECISION_MIN) -> pl.DataFrame:
-    """列: race_key, umaban, <col>_<tag>（tag は 10・15・20・30・60・first）, mins_10。
+    """横持ちオッズスナップショットを生成する。出力列: race_key, umaban, <col>_<tag>（tag は 10, 15, 20, 30, 60, first）, mins_10。
 
-    decision_minutes = N < 10 のときは tag が N と、N より前の LOOKBACKS、first。mins_<N>。
+    decision_minutes = N < 10 の場合は tag に N、N より前の LOOKBACKS、first が入り、mins_<N> を出力する。
     """
     snaps = snap_minutes(decision_minutes)
     now = str(snaps[0])
@@ -108,7 +106,7 @@ def snapshots(data_dir: Path = DATA_DIR, decision_minutes: int = DECISION_MIN) -
               .filter(pl.col("data_kubun") == INTERMEDIATE)
               .select("race_key", "umaban", "announced_at", "win_status", *COLS)
               .join(post, on="race_key", how="inner")
-              # 決定時刻より後の発表はここで捨てる（以後はこれより前だけを見る）
+              # 判断時刻より後の発表はここで除外し、以降は過去の情報のみ参照する
               .filter(pl.col("announced_at") <= pl.col("post_at") - pl.duration(minutes=snaps[0])))
         x = lf.collect()
         times = x.group_by("race_key").agg(
@@ -125,22 +123,20 @@ def snapshots(data_dir: Path = DATA_DIR, decision_minutes: int = DECISION_MIN) -
                          *([((pl.col("post_at") - pl.col("announced_at")).dt.total_seconds() / 60).alias(f"mins_{now}")]
                            if tag == now else [])))
             base = s if base is None else base.join(s, on=["race_key", "umaban"], how="left")
-        # 最初のオッズは馬ごと（発売直後は無投票の馬が多いので、その馬に初めてオッズが付いた発表）
+        # 初回オッズは馬ごとに取得する（発売直後は無投票の馬が多いため、初めて有効オッズが付いた発表を採用）
         first = (x.filter(pl.col("win_status") == "ok").sort("announced_at")
                  .group_by("race_key", "umaban").agg(win_odds_first=pl.col("win_odds").first()))
         parts.append(base.join(first, on=["race_key", "umaban"], how="left"))
     df = pl.concat(parts, how="diagonal_relaxed")
-    # 年をまたぐ前日発売で同じレースが 2 年に出ることがある: 10 分前の時刻が後のものを残す
+    # 年をまたぐ前日発売により同一レースが 2 年パーティションに出現する場合は、新しい方の発表を残す
     return df.unique(subset=["race_key", "umaban"], keep="last").sort("race_key", "umaban")
 
 
 def quinella_rows(data_dir: Path, decision_minutes: int, lookbacks: tuple[int, ...] = ()) -> pl.DataFrame:
-    """決定時刻 N 分前の馬連と、さかのぼる時点の馬連の行。列: race_key, snap（分）, a, b, odds, vote_total。
+    """判断時刻 N 分前および比較用過去時点の馬連オッズ行を抽出する。列: race_key, snap（分）, a, b, odds, vote_total。
 
-    決定時刻の分（snap = N）は、名前に関係なく ``announced_at <= post_at − N 分`` を満たすスナップショットのうち
-    発表が最も遅いもの（同じ時刻なら名前の小さい方）。過去分では 5・2 分前のスナップショットの発表が
-    発走 5〜6 分前で同じことが多い。さかのぼる時点（snap = 10・30・60）は、その名前のスナップショットで、
-    発表が発走 snap 分前より後のものは捨てる。
+    判断時刻（snap = N）はスナップショット名によらず ``announced_at <= post_at - N 分`` のうち発表時刻が最も遅いものを採用する
+    （同一時刻ならスナップショット名の小さい方）。過去比較時点（10、30、60 分前）は該当名のうち発走 snap 分前以前の発表のみ残す。
     """
     n = snap_minutes(decision_minutes)[0]
     post = pl.scan_parquet(data_dir / "races.parquet").select("race_key", "post_at")
@@ -167,7 +163,7 @@ def quinella_rows(data_dir: Path, decision_minutes: int, lookbacks: tuple[int, .
 
 
 def quinella_marginal(data_dir: Path = DATA_DIR, decision_minutes: int = DECISION_MIN) -> pl.DataFrame:
-    """10 分前の馬連オッズ: q_ij ∝ 1/o_ij をレースで正規化し、各馬の周辺 Σ_j q_ij / 2（合計 1）。"""
+    """発走 10 分前の馬連オッズから各馬の周辺確率（Σ_j q_ij / 2、レース内合計 1）を算出する。"""
     if snap_minutes(decision_minutes)[0] == DECISION_MIN:
         q = (pl.scan_parquet(data_dir / "odds_ts_quinella_snap" / "**" / "*.parquet", hive_partitioning=True)
              .filter((pl.col("snap") == str(DECISION_MIN)) & (pl.col("status") == "ok") & (pl.col("odds") > 0))
@@ -238,7 +234,7 @@ def _check_finite(df: pl.DataFrame) -> dict:
     return {c: float(np.mean(df[c].is_null().to_numpy())) for c in FEATURES}
 
 
-# --- market_v2（探索 09）: 券種間の食い違いの時間変化、馬連の票数、オッズの揺れ ------------------------
+# --- market_v2: 券種間乖離の時間推移、馬連票数比、単勝オッズ変動量 ------------------------------
 
 VERSION2 = "market_v2"
 FEATURES2: dict[str, str] = {
@@ -263,7 +259,7 @@ FEATURES2_LATE: dict[str, str] = {
 
 
 def _quinella_marginals(data_dir: Path, snaps=("10", "30", "60"), decision_minutes: int = DECISION_MIN) -> pl.DataFrame:
-    """列: race_key, umaban, p_q_<snap>, q_pool（決定時刻の馬連票数）。N < 10 のときは snaps に N が加わる。"""
+    """列: race_key, umaban, p_q_<snap>, q_pool（判断時刻の馬連総票数）。N < 10 の場合は snaps に N を追加する。"""
     now = str(snap_minutes(decision_minutes)[0])
     if now == str(DECISION_MIN):
         q = (pl.scan_parquet(data_dir / "odds_ts_quinella_snap" / "**" / "*.parquet", hive_partitioning=True)

@@ -1,7 +1,7 @@
 [project]
 name = "trifecta"
 version = "0.1.0"
-description = "競馬AI（JRA の単勝）。データ取得・学習・検証・実投票"
+description = "JRA 単勝馬券の予測・バックテスト・自動投票を行う競馬 AI パッケージ"
 requires-python = ">=3.12"
 dependencies = [
     "lightgbm==4.7.0",
@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-spec = ["openpyxl>=3.1", "pandas>=3.1"]   # JRA-VAN の仕様書（xlsx）から CSV を作るとき
+spec = ["openpyxl>=3.1", "pandas>=3.1"]   # JRA-VAN 仕様書（xlsx）からフォーマット CSV を生成する際に使用
 
 [dependency-groups]
 dev = ["pytest>=9", "ruff>=0.14"]

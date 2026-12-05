@@ -1,18 +1,17 @@
-"""レースの展開の特徴量 pace_v1。1 行 = 1 レースの 1 出走馬。
+"""レース展開に関する特徴量 pace_v1（1 行 = 1 レース × 1 出走馬）。
 
-使う情報は、出走馬の **過去のレース**（date < レースの日）の通過順位・脚質（JRA-VAN の脚質判定）・着順と、
-その日の出馬表（誰が出るか・馬番）だけ。その日とそれ以降の結果（通過順位・脚質・着順）は使わない
-（tests/test_features_pace.py）。出走しなかった馬（取消・除外、features.FeatureConfig.not_started_codes）は
-その日の出走馬の構成にも、過去の成績にも入れない（features.py の v1 と同じ扱い）。
+参照する情報は、出走馬の **過去のレース**（date < 対象レース日）における通過順位、脚質判定、着順と、
+当日の出馬表（出走メンバーと馬番）のみ。当日以降のレース結果（通過順位、脚質、着順）は一切使用しない。
+未出走馬（取消・除外、v1.FeatureConfig.not_started_codes）は当日メンバー構成にも過去成績にも含めない。
 
-ブロックは 4 つ:
-1. 馬の脚質（過去 n_hist 走）: 序盤の位置（最初に記録のある角の順位の百分位）、逃げた割合、逃げ・先行の割合、位置の上げ下げ。
-2. その日のメンバーの構成と、その中での自分: 逃げ・先行の期待頭数、自分の序盤の位置のレース内の順位・z 値、
-   自分を除いた逃げの期待頭数、内側（馬番の小さい側）にいる先行馬の期待頭数など。
-3. コースの前残りの傾向（コース = 競馬場・芝ダ・トラックコード・距離）: 前日までの全レースでの「序盤に前にいた馬の着順の百分位
-   − それ以外」の平均（芝ダごとの平均へ縮小）と、同じ競馬場・芝ダの直近 bias_days 日（当日を除く）の同じ値。
-4. 似た展開での成績: その日の「逃げ・先行の期待割合」が高い（hi）か低いかで分け、過去 n_sim 走のうち同じ側だったレース
-   （そのレースの出走前の期待割合で判定）での着順の百分位の平均と、反対側との差。
+特徴量は以下の 4 ブロックで構成される。
+1. 各馬の脚質（過去 n_hist 走）: 序盤位置（最初に記録のあるコーナー順位のパーセンタイル）、逃げ率、逃げ・先行率、道中順位変動。
+2. 当日メンバー構成と相対位置: 逃げ・先行馬の期待頭数、自身の序盤位置のレース内順位・z スコア、
+   自身を除く逃げ馬の期待頭数、自身より内枠（馬番が小さい側）にいる先行馬の期待頭数など。
+3. コースの前残り傾向（競馬場 × 馬場種別 × トラックコード × 距離）: 前日までの全レースにおける「序盤前方馬の平均着順パーセンタイル
+   - その他馬の平均着順パーセンタイル」（馬場種別平均へ縮小推定）、および同一競馬場・馬場種別の直近 bias_days 日（当日除外）の同指標。
+4. 類似展開での成績: 当日の「逃げ・先行の期待割合」が高い（hi）か低いかで展開を二値分類し、過去 n_sim 走のうち
+   同一展開（各レース出走前の期待割合で判定）だったレースでの着順パーセンタイル平均と、反対展開との差。
 """
 
 from __future__ import annotations
@@ -30,17 +29,17 @@ VERSION = "pace_v1"
 
 @dataclass(frozen=True)
 class PaceConfig:
-    min_year: int = 1986           # 過去の成績に使う最初の年（features.py の min_year と同じ）
-    from_year: int = 2004          # 行を作る最初の年（探索の母集団）
+    min_year: int = 1986           # 過去成績の集計開始年（v1.py の min_year と共通）
+    from_year: int = 2004          # 出力対象とする開始年（学習母集団の開始年）
     not_started_codes: tuple = (1, 2, 3)
-    n_hist: int = 5                # 脚質の過去走の数
-    n_sim: int = 10                # 似た展開での成績の過去走の数
-    front_pct: float = 0.25        # 「序盤に前」= 序盤の位置の百分位がこれ以下（コースの傾向に使う）
-    course_prior_races: float = 30.0  # コースの傾向の縮小の強さ（レース数）
-    bias_days: int = 21            # 直近の馬場の傾向の窓（日、当日を除く）
+    n_hist: int = 5                # 脚質集計に参照する過去走数
+    n_sim: int = 10                # 類似展開成績に参照する過去走数
+    front_pct: float = 0.25        # コース傾向集計で「序盤前方」とみなす序盤位置パーセンタイル上限
+    course_prior_races: float = 30.0  # コース傾向の縮小推定に用いる事前レース数
+    bias_days: int = 21            # 直近馬場バイアス集計のウィンドウ日数（当日除外）
     bias_prior_races: float = 20.0
-    hi_front_frac: float = 0.35    # その日の逃げ・先行の期待割合がこれ以上なら「先行馬が多い」（2004〜の中央値に近い）
-    sim_prior_runs: float = 2.0    # 似た展開での成績の縮小の強さ（走）
+    hi_front_frac: float = 0.35    # 先行馬が多い展開とみなす逃げ・先行期待割合のしきい値（2004 年以降の中央値付近）
+    sim_prior_runs: float = 2.0    # 類似展開成績の縮小推定に用いる事前走数
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "PaceConfig":
@@ -88,7 +87,7 @@ FEATURES = {
 
 
 def _prepare(races: pl.DataFrame, entries: pl.DataFrame, pc: PaceConfig) -> pl.DataFrame:
-    """出走した馬の行（全期間）と、そのレースで実際に起きたこと（通過順位・着順。過去の成績にだけ使う）。"""
+    """全期間の出走馬テーブルを整形し、過去成績集計用の通過順位・着順パーセンタイル列を付与する。"""
     r = races.filter(~pl.col("is_cancelled") & (pl.col("date").dt.year() >= pc.min_year)).select(
         "race_key", "date", "venue_code", "surface", "track_code", "distance")
     e = entries.filter(~pl.col("abnormal_code").is_in(list(pc.not_started_codes))).select(
@@ -120,7 +119,7 @@ def _lag_mean(col: str, n: int) -> pl.Expr:
 
 
 def _horse_style(d: pl.DataFrame, pc: PaceConfig) -> pl.DataFrame:
-    """1. 過去 n_hist 走（over horse の shift なので、その日以降の行は入らない。1 頭 1 日 1 レース）。"""
+    """ブロック 1: 過去 n_hist 走の脚質指標（馬単位の shift により当日以降の結果を遮断。1 頭 1 日 1 レースが前提）。"""
     n = pc.n_hist
     return d.with_columns(
         pc_early_mean=_lag_mean("_early", n),
@@ -136,7 +135,7 @@ def _horse_style(d: pl.DataFrame, pc: PaceConfig) -> pl.DataFrame:
 
 
 def _field(d: pl.DataFrame) -> pl.DataFrame:
-    """2. その日のメンバー（出走した馬）の構成。どれも 1. の列（過去だけ）から作る。"""
+    """ブロック 2: 当日メンバー構成と相対位置（ブロック 1 の過去脚質指標のみから算出）。"""
     rk = "race_key"
     fill = {c: pl.col(c).fill_null(pl.col(c).mean().over(rk)) for c in
             ("pc_lead_rate", "pc_nige_rate", "pc_front_rate")}
@@ -172,7 +171,7 @@ def _field(d: pl.DataFrame) -> pl.DataFrame:
 
 
 def _course_bias(d: pl.DataFrame, pc: PaceConfig) -> pl.DataFrame:
-    """3. レースごとの「序盤に前の馬の着順の百分位 − それ以外」を、前日までで集計する（当日のレースは入らない）。"""
+    """ブロック 3: レース単位の「序盤前方馬の平均着順パーセンタイル - その他」を前日までで累積集計する（当日レースは除外）。"""
     front = pl.col("_early") <= pc.front_pct
     per_race = (d.filter(pl.col("_early").is_not_null())
                 .group_by("race_key", "date", "_course", "_vs", "surface")
@@ -180,7 +179,7 @@ def _course_bias(d: pl.DataFrame, pc: PaceConfig) -> pl.DataFrame:
                 .drop_nulls("_a"))
 
     def daily(keys: list[str]) -> pl.DataFrame:
-        # 日の格子は出走の行から作る（その日の結果で行の有無が変わらないように）
+        # 日付グリッドは出走行から生成し、当日結果の有無によって行が欠落しないようにする
         grid = d.select(*keys, "date").unique()
         agg = per_race.group_by(*keys, "date").agg(_s=pl.col("_a").sum(), _c=pl.len())
         return (grid.join(agg, on=[*keys, "date"], how="left")
@@ -217,7 +216,7 @@ def _course_bias(d: pl.DataFrame, pc: PaceConfig) -> pl.DataFrame:
 
 
 def _similar(d: pl.DataFrame, pc: PaceConfig) -> pl.DataFrame:
-    """4. その日の展開の側（hi = 先行馬が多い）と同じ側だった過去 n_sim 走の着順。過去のレースの側も出走前の期待で決める。"""
+    """ブロック 4: 当日と同一傾向（先行馬多寡）だった過去 n_sim 走での着順成績を算出する（過去レースの展開判定も出走前指標で行う）。"""
     d = d.sort("horse_id", "date", "race_key").with_columns(_hi=pl.col("pc_fld_front_frac") >= pc.hi_front_frac)
     n = pc.n_sim
     lag = lambda c, k: pl.col(c).shift(k).over("horse_id")  # noqa: E731

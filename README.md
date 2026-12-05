@@ -1,77 +1,83 @@
 # trifecta
 
-JRA の単勝を予測して買う AI の共同開発リポジトリ。
+JRA の単勝馬券を予測し、自動投票まで行う競馬 AI の共同開発リポジトリです。
 
-今あるモデルは **単勝基本モデル**（`configs/tansho_kihon.yaml`）の 1 つで、実際の投票に使っている作りをそのまま再現できる。
-データの取得から学習・検証・当日の判断・即PAT での自動投票まで、このリポジトリのコードだけで回る。
+現在収録しているモデルは **単勝基本モデル**（`configs/tansho_kihon.yaml`）の 1 種類で、実運用中の投票パイプラインをそのまま再現できます。
+データ取得、学習、バックテスト、当日の買い目判定、即PAT による自動投票まで、このリポジトリのコードのみで完結します。
 
-## 単勝基本モデル
+## 単勝基本モデルの概要
 
-単勝・確定オッズ補正とオッズなし予想・資金連動・オッズ下落を見込む変動額。
+単勝オッズに対する残差補正、オッズ未使用モデルによるフィルタ、運用資金とオッズ下落見込みを考慮した変動ベットを組み合わせた戦略です。
 
-| 段 | 中身 |
+| ステージ | 概要 |
 | --- | --- |
-| 残差モデル | 確定の単勝オッズの市場をオフセットにした、レース内ソフトマックスの LightGBM。発走 10 分前までに分かる特徴量 225 列で、市場からの補正 f を学ぶ（2004〜2018 年で学習、5 seed） |
-| オッズなし予想 | オッズを使わない 2 つのモデル（nomkt: 132 列の LightGBM、naive: 8 列の 2 値分類）。市場より人気しすぎの馬を外すのに使う |
-| 選ぶ（WFN） | 10 分前のオッズ O で EV = exp(f)/(S·Z) > 1.05、かつ log p_nomkt − log p_O > −0.3、かつ log p_naive − log p_O ≤ 0 |
-| 賭け金（WFK） | 余裕（3 万円 + 精算済みの損益 − 結果待ち）× オッズの目減りを見込んだケリーの比 × 時間帯の配分（100 円単位） |
-| 上限 | 1 レース 1 万円・1 日 2 万円・開始時からの累計赤字 3 万円 |
+| 残差モデル（`residual`） | 確定単勝オッズから算出した市場確率をオフセットにしたレース内ソフトマックス LightGBM。発走 10 分前までに取得可能な 225 特徴量から市場との差分 `f` を学習します（学習期間 2004〜2018 年、5 seed アンサンブル）。 |
+| オッズ未使用モデル（`nomkt`、`naive`） | オッズを使わずに勝率を予測する 2 種類のモデル（`nomkt`: 132 特徴量の LightGBM、`naive`: 8 特徴量の 2 値分類）。市場で過剰評価されている馬を除外するフィルタとして使用します。 |
+| 買い目選定（WFN） | 発走 10 分前の単勝オッズ `O` を用いて、期待値 `EV = exp(f) / (S * Z) > 1.05`、かつ `log p_nomkt - log p_O > -0.3`、かつ `log p_naive - log p_O <= 0` を満たす馬を選定します。 |
+| 賭け金計算（WFK） | 資金余力（開始資金 3 万円 + 精算済み損益 - 未確定の投票額）に、発走までのオッズ下落を見込んだケリー比率と残レース数に応じたペーシング係数を掛けて 100 円単位で算出します。 |
+| 投票上限（`limits`） | 1 レース上限 1 万円、1 日上限 2 万円、開始時点からの累計赤字上限 3 万円。 |
 
-詳しくは [docs/tansho-kihon.md](docs/tansho-kihon.md)。
+数式や検証結果の詳細は [docs/tansho-kihon.md](docs/tansho-kihon.md) を参照してください。
 
-## 始め方
+## セットアップと実行手順
+
+Python 3.12 以上と `uv` を使用します。
 
 ```sh
-uv sync                                                    # Python 環境（Python 3.12 以上）
+uv sync
 ```
 
-1. **データ**（[docs/data-acquisition.md](docs/data-acquisition.md)）: JRA-VAN Data Lab. の契約が要る。
-   Windows で JV-Link から生データを取り（`windows/jravan/`）、WSL / Linux で parquet にする。
+1. **データ取得と前処理**（詳細は [docs/data-acquisition.md](docs/data-acquisition.md)）
+   JRA-VAN Data Lab. の契約と Windows 環境が必要です。
+   Windows 上で JV-Link から生データを取得し（`windows/jravan/`）、WSL または Linux 側で Parquet 形式に変換します。
    ```sh
-   uv run --extra spec python scripts/jv_spec.py <SDK の JV-Data4901.xlsx>   # 仕様書の CSV（各自の SDK から）
-   uv run python scripts/build_dataset.py                                    # 生データ → data/processed/jra-van/
+   uv run --extra spec python scripts/jv_spec.py <SDK の JV-Data4901.xlsx>   # 仕様書 CSV を生成（各自の SDK から）
+   uv run python scripts/build_dataset.py                                    # 生データを data/processed/jra-van/ に変換
    ```
-2. **学習**（CPU 8 スレッドで 1〜2 時間）
+2. **モデル学習**（CPU 8 スレッドで 1〜2 時間程度）
    ```sh
-   uv run python scripts/train.py                                            # → models/tansho_kihon/
+   uv run python scripts/train.py                                            # models/tansho_kihon/ に出力
    ```
-3. **検証**
+3. **バックテストと整合性検証**
    ```sh
-   uv run python scripts/verify.py backtest 2026-01-01 2026-11-08            # WFN・WFK の回収率（控除率・自分の票の影響込み）
-   uv run python scripts/verify.py live 20261129 --retro                     # 当日の道筋と後からの道筋の予測の差
+   uv run python scripts/verify.py backtest 2026-01-01 2026-11-08            # WFN/WFK の回収率を算出（控除率と自己投票インパクト込み）
+   uv run python scripts/verify.py live 20261129 --retro                     # 当日推論と事後再計算の予測差分を確認
    ```
-4. **当日**（[docs/operations.md](docs/operations.md)）
+4. **開催日の運用**（詳細は [docs/operations.md](docs/operations.md)）
    ```sh
-   uv run python scripts/live.py decide 20261206                             # 発走 10 分前に馬を選び、台帳に書く（賭けない）
-   uv run python scripts/vote.py preview 20261206                            # 今の余裕での賭け金（買わない）
-   uv run python scripts/vote.py run --exe <ipatgo.exe> --env-file <認証>      # 即PAT で自動投票（本人の端末から）
+   uv run python scripts/live.py decide 20261206                             # 発走 10 分前に買い目を判定して台帳に記録（投票はしない）
+   uv run python scripts/vote.py preview 20261206                            # 現在の資金余力に基づく賭け金を確認（投票はしない）
+   uv run python scripts/vote.py run --exe <ipatgo.exe> --env-file <認証>     # 即PAT で自動投票を実行（本人の端末から起動）
    ```
 
-置き場所は環境変数で変える（`trifecta/paths.py`）: `TRIFECTA_PROCESSED`・`TRIFECTA_RAW`・`TRIFECTA_MODELS`・`TRIFECTA_STATE`・`TRIFECTA_JV_SPEC`。
+各データの保存先は環境変数で変更できます（定義は `trifecta/paths.py`）。
+利用可能な環境変数は `TRIFECTA_PROCESSED`、`TRIFECTA_RAW`、`TRIFECTA_MODELS`、`TRIFECTA_STATE`、`TRIFECTA_JV_SPEC` です。
 
-## ディレクトリ
+## ディレクトリ構成
 
 | パス | 役割 |
 | --- | --- |
-| `trifecta/` | パッケージ。`jvdata/`（JV-Data の読み取り）、`features/`（特徴量）、`frame.py`・`population.py`・`train.py`（学習）、`live/`（当日の判断）、`policy/`（選び方・賭け金）、`vote/`（即PAT）、`backtest.py`（検証） |
-| `scripts/` | 薄い CLI。処理の本体は `trifecta/` |
-| `configs/` | モデルごとの全パラメータ。コードに数値を書かない |
-| `windows/jravan/` | Windows 側の JV-Link の取得スクリプトとタスクの登録 |
-| `deploy/` | 当日の自動実行の例（systemd のユーザーユニット） |
-| `experiments/` | 実験。1 実験 1 ディレクトリ `YYYY-MM-DD_<ハンドル>_<名前>/`（[CONTRIBUTING.md](CONTRIBUTING.md)） |
-| `docs/` | 説明。設計の判断は git に置かず GitHub Issues の `decision` ラベルに置く |
-| `tests/` | テスト |
-| `data/`・`models/` | git 管理しない |
+| `trifecta/` | コアパッケージ。`jvdata/`（JV-Data のパースと Parquet 化）、`features/`（特徴量生成）、`frame.py`・`population.py`・`train.py`（学習）、`live/`（当日推論）、`policy/`（買い目選定と賭け金計算）、`vote/`（即PAT 連携）、`backtest.py`（バックテスト）を収録。 |
+| `scripts/` | 薄い CLI エントリポイント。処理本体は `trifecta/` に配置。 |
+| `configs/` | モデルおよび戦略の全パラメータ定義。コード内へのハードコードを避ける。 |
+| `windows/jravan/` | Windows 側の JV-Link データ取得スクリプトおよびタスクスケジューラ登録スクリプト。 |
+| `deploy/` | 開催日の自動実行用設定例（systemd ユーザーユニット）。 |
+| `experiments/` | 実験記録。1 実験につき 1 ディレクトリ `YYYY-MM-DD_<ハンドル>_<実験名>/` を作成（[CONTRIBUTING.md](CONTRIBUTING.md)）。 |
+| `docs/` | ドキュメント類。設計上の意思決定は git には置かず、GitHub Issues の `decision` ラベルで管理。 |
+| `tests/` | テストスイート。 |
+| `data/`、`models/` | git 管理外（`.gitignore` 対象）。 |
 
-## 共同開発
+## 共同開発ルール
 
-[CONTRIBUTING.md](CONTRIBUTING.md) を読む。AI エージェントは [AGENTS.md](AGENTS.md)。
+開発手順の詳細は [CONTRIBUTING.md](CONTRIBUTING.md)、AI エージェント向けの注意事項は [AGENTS.md](AGENTS.md) を確認してください。
 
-- main へは PR で入れる。
-- 設計の判断（分割の期間・評価の指標・賭けの規則・上限）は GitHub Issues の **decision** ラベルで決める。リポジトリには置かない。
-- データ（JRA-VAN）・仕様書・モデル・認証情報はコミットしない。JRA-VAN のデータは規約上、第三者に配れない。
+- `main` ブランチへの変更は必ず Pull Request を経由します。
+- 設計上の意思決定（データ分割期間、評価指標、投票ルール、資金上限など）は GitHub Issues の **decision** ラベルで合意・記録します。
+- JRA-VAN のデータ、仕様書、学習済みモデル、各種認証情報はコミットしません（JRA-VAN のデータは利用規約上、第三者へ再配布できません）。
 
-## 注意
+## 注意事項
 
-馬券は控除率（単勝 20%）があり、長期では多くの人が負ける。ここの回収率は過去の再生で、未来の利益を約束しない。
-実際の投票は自己責任で、上限を必ず設定すること。20 歳未満は馬券を買えない。
+馬券には控除率（単勝 20%）が存在し、長期的には大半の参加者がマイナス収支になります。
+本リポジトリに記載された回収率は過去データに基づくバックテスト結果であり、将来の利益を保証するものではありません。
+実投票を行う場合は自己責任のもと、必ず資金上限を設定してください。
+なお、20 歳未満の方は馬券を購入できません。

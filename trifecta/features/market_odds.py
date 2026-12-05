@@ -1,48 +1,42 @@
-"""市場ベースライン: 決定時刻に見えていた単勝オッズと、そこから作る市場確率。
+"""市場ベースライン用ユーティリティ。判断時刻に観測可能な単勝オッズの抽出と市場確率の算出を行う。
 
-他の実験はこのモジュールを import して市場の参照確率を作る。API は変えない（変えるときは足すだけ）。
+各種実験から共通参照される基盤モジュールのため、既存 API の後方互換性を維持する。
 
-    pre_deadline_odds(minutes_before: int | None) -> pl.DataFrame   # 締切前（中間オッズ）
-    final_odds() -> pl.DataFrame                                     # 確定オッズ（odds_final, O1）
-    race_universe() -> pl.DataFrame                                  # 評価対象の出走馬と目的変数
-    market_probs(df, method, k=None) -> 同じ型の df + 列 p_market    # オッズ → 勝率
-    fit_power_k(df, y="y") -> float                                  # 全体で 1 つのべき乗 k を最尤で当てはめ
+    pre_deadline_odds(minutes_before: int | None) -> pl.DataFrame   # 締切前の中間単勝オッズ
+    final_odds() -> pl.DataFrame                                     # 確定単勝オッズ（odds_final, O1）
+    race_universe() -> pl.DataFrame                                  # 評価対象の出走馬と勝敗ラベル
+    market_probs(df, method, k=None) -> 入力と同型の df + p_market 列 # オッズから市場確率へ変換
+    fit_power_k(df, y="y") -> float                                  # 全レース共通のべき乗指数 k を最尤推定
 
-オッズの表の列（1 行 = 1 レース × 1 馬番。キーは ``race_key`` + ``umaban``）:
+オッズテーブルのスキーマ（1 行 = 1 レース × 1 馬番、主キーは ``race_key``, ``umaban``）:
 
 - ``win_odds``: 単勝オッズ（倍）。``win_status`` が ``ok`` 以外（無投票・取消）は null。
-- ``win_status``, ``win_pop``, ``win_vote_total``（その発表時点の単勝票数合計、円）。
-- pre_deadline_odds だけ: ``announced_at``（採った発表の時刻）、``minutes_to_post``
-  （予定発走時刻 − 発表時刻、分。発走が遅れたレースでは負になりうる）。
+- ``win_status``, ``win_pop``, ``win_vote_total``（当該発表時点の単勝総売上、円）。
+- pre_deadline_odds のみ: ``announced_at``（採用した発表時刻）、``minutes_to_post``
+  （予定発走時刻 - 発表時刻、分。発走遅延レースでは負値になり得る）。
 
-決定時刻の定義（docs/data/processed.md の odds_ts_win）:
+判断時刻の定義（odds_ts_win）:
 
-- ``minutes_before=N``: データ区分 1（中間）の発表のうち ``announced_at <= post_at − N 分`` の
-  最後の 1 回（その発表の全馬の行）。``post_at`` は予定の発走時刻で、遅延は入っていない。
-  遅延したレースでは実際より早い時点を取るので、リークの側にはずれない。
-- ``minutes_before=None``: 発走時刻に関係なく、最後の中間オッズ。2021 年までは発走約 6 分前、
-  2023 年以降は約 1 分前、2022 年は混在。発走が遅れたレース（491 レース）では予定時刻より後の
-  発表を含む（実際の締切前ではある）。
-- 時刻を満たす中間オッズがないレースは行がない（2003-10 より前のレースも行がない）。
+- ``minutes_before=N``: データ区分 1（中間オッズ）のうち ``announced_at <= post_at - N 分`` の最新 1 回分。
+  ``post_at`` は予定発走時刻（遅延未反映）のため、発走遅延レースでは実発走より早い時点が選ばれ、リーク側へはずれない。
+- ``minutes_before=None``: 発走時刻に関わらず最後の中間オッズを取得する。2021 年以前は約 6 分前、
+  2023 年以降は約 1 分前、2022 年は混在する。発走遅延レースでは予定時刻後の発表も含まれる（実締切前）。
+- 条件を満たす中間オッズが存在しないレースは含まれない（2003-10 以前のレースも対象外）。
 
-結果は ``data/processed/jra-van/derived/market_odds_<N|last|final>.parquet`` にキャッシュする。
-元のテーブル（odds_ts_win / races / odds_final）がキャッシュより新しければ作り直す。
-odds_ts_win（約 1.5 億行）は年のパーティションごとに遅延評価で読むので、全部をメモリに載せない。
+抽出結果は ``data/processed/jra-van/derived/market_odds_<N|last|final>.parquet`` へキャッシュする。
+元テーブル（odds_ts_win、races、odds_final）がキャッシュより新しい場合は自動で再構築する。
+約 1.5 億行ある odds_ts_win は年パーティションごとに遅延評価で走査し、メモリ消費を抑える。
 
-評価対象（race_universe）:
+評価対象（race_universe）の定義:
 
-- JRA のレース（processed テーブルはもともと JRA だけ）で、中止（``is_cancelled``）でないもの。
-- 出走取消（異常区分 1）・発走除外（2）・競走除外（3）の馬は除く。どれも単勝は返還になり、
-  発走していない。残った馬で確率を正規化し直す（オッズを universe に結合してから market_probs を呼ぶ）。
-- 競走中止（4）・失格（5）・落馬再騎乗（6）・降着（7）は残す（発走しており、単勝は返還されない）。
-  ``y`` = 確定着順が 1（失格は着順なしなので 0、降着は降着後の着順）。同着は y=1 が 2 頭以上になり、
-  evaluate.py が的中を等分する。
-- 注意: 出走馬だけで正規化し直した確率は「出走馬が決まった条件での勝率」で、確率の評価に使う。
-  **購入判断（p·odds）には使わない。** 決定時刻のあとで競走除外になった馬の分だけ Σ1/odds が下がり、
-  知り得ない情報で p·odds > 1 の馬ができる。判断には、決定時刻の発表に載っている全馬で
-  market_probs を呼んだ確率を使う。
-- ``win_payout_odds`` = HR の単勝払戻金 / 100（払い戻された馬だけ、他は null）。賭けのシミュレーションで
-  払戻しに使う。払戻確定後の失格で SE の 1 着と HR が違うレース（2 件）は、払戻を正とする。
+- JRA の開催レースのうち中止（``is_cancelled``）を除いたレース。
+- 出走取消（異常区分 1）、発走除外（2）、競走除外（3）の馬は未出走かつ単勝返還となるため除外し、残存馬で確率を再正規化する。
+- 競走中止（4）、失格（5）、落馬再騎乗（6）、降着（7）は出走済み（返還なし）のため残す。
+  ``y`` は確定着順 1 着フラグ（失格は着順なしのため 0、降着は降着後着順）。同着時は y=1 が複数頭となり evaluate.py が等分評価する。
+- 注意: 確定出走馬のみで再正規化した確率は確率評価（logloss 等）専用であり、**購入判定（p * odds）には使用しない。**
+  判断時刻後の競走除外馬を事前除外すると Σ(1 / odds) が過小になりリークが生じるため、購入判定には判断時刻の発表全馬で算出した確率を使う。
+- ``win_payout_odds`` = HR 単勝払戻金 / 100（払戻対象馬のみ、他は null）。
+  払戻確定後の失格により SE 1 着と HR が異なる稀少ケースでは HR 払戻を正とする。
 """
 
 from __future__ import annotations
@@ -138,7 +132,7 @@ def final_odds(*, data_dir: Path | None = None, refresh: bool = False) -> pl.Dat
 # --- 評価対象 -----------------------------------------------------------------
 
 def race_universe(*, data_dir: Path | None = None) -> pl.DataFrame:
-    """評価対象の出走馬（モジュールの docstring の「評価対象」）。
+    """評価対象の出走馬一覧を返す（詳細はモジュール docstring の「評価対象」を参照）。
 
     列: race_key, date, year, post_at, umaban, horse_id, abnormal_code, finish_pos, y, win_payout_odds。
     """
@@ -164,11 +158,11 @@ def race_universe(*, data_dir: Path | None = None) -> pl.DataFrame:
 
 def market_probs(df, method: str = "proportional", *, k: float | None = None,
                  odds: str = "win_odds", race: str = "race_key", out: str = "p_market"):
-    """オッズからレース内の勝率を作り、列 ``out`` を足して返す（polars でも pandas でも同じ型で返す）。
+    """オッズからレース内の市場確率を算出し、列 ``out`` を追加して返す（Polars / pandas の入力型を維持）。
 
-    method: market.implied_probs の 4 種（proportional, power, shin, goto）か ``power_fit``
-    （p ∝ (1/odds)^k、k は全レース共通。``fit_power_k`` で学習期間から求めて渡す）。
-    正規化は df に入っている馬の中で行う。取消馬を除いてから呼ぶこと。オッズが null の馬は NaN。
+    method: trifecta.market.implied_probs の 4 手法（proportional, power, shin, goto）または ``power_fit``
+    （p ∝ (1 / odds)^k、全レース共通の指数 k は ``fit_power_k`` で学習期間から推定して渡す）。
+    正規化は入力 df に含まれる馬集合内で行うため、評価用途では取消馬を除外してから呼び出す。オッズが null の馬は NaN。
     """
     from trifecta import market
 
@@ -192,10 +186,10 @@ def market_probs(df, method: str = "proportional", *, k: float | None = None,
 
 
 def fit_power_k(df, *, odds: str = "win_odds", y: str = "y", race: str = "race_key") -> float:
-    """p ∝ (1/odds)^k の k（全レース共通）をレース単位の条件付き最尤で求める。
+    """p ∝ (1 / odds)^k の共通指数 k をレース単位の条件付き最尤推定で求める。
 
-    df は学習期間の出走馬（取消を除き、オッズが全馬にあるレース）。evaluate.fit_benter で
-    log(比例正規化の確率) の係数を推定する（レース内の定数は消えるので log(1/odds) と同じ）。
+    df には学習期間の出走馬（取消馬除外かつ全馬のオッズが揃ったレース）を渡す。
+    内部では evaluate.fit_benter を用いて log(比例正規化確率) の係数を推定する。
     """
     from trifecta import evaluate
 

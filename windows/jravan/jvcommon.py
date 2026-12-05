@@ -1,11 +1,11 @@
-"""JV-Link（JRA-VAN Data Lab.）から生レコードを取得するための共通部品。
+"""JV-Link（JRA-VAN Data Lab.）から生レコードを取得するための共通ユーティリティ。
 
-Windows 上で実行する（JV-Link は Windows の COM 部品）。手順は docs/data-acquisition.md。
+Windows 環境で実行する（JV-Link は Windows COM コンポーネント）。導入手順は docs/data-acquisition.md を参照。
 
-- 読み出しは JVRead（JVGets は pywin32 でメモリが漏れる報告がある）。
-- レコードは cp932 のバイト列として 1 行 1 レコードで保存する（固定長の位置がバイト単位のため）。
-- 取得単位ごとにマニフェスト（JSON Lines）を追記し、再開時は済んだ単位を飛ばす。
-- 環境変数 JV_FAKE=1 で偽の JV-Link（合成レコード）を使う。インストール前の動作確認用。
+- レコード読み出しには JVRead を使用する（JVGets は pywin32 環境でメモリリークの報告があるため）。
+- 固定長バイト位置を保持するため、レコードは cp932 の生バイト列のまま 1 行 1 レコードで保存する。
+- 取得単位ごとにマニフェスト（JSON Lines）へ追記し、再実行時は取得済み単位を自動スキップする。
+- 環境変数 JV_FAKE=1 を設定すると合成レコードを返すダミー JV-Link を使用する（実環境導入前の動作確認用）。
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ def now_iso() -> str:
 
 
 def open_jvlink(sid: str = "UNKNOWN"):
-    """JV-Link の COM オブジェクトを作って JVInit する。JV_FAKE=1 なら偽物。"""
+    """JV-Link の COM オブジェクトを生成し JVInit を実行する。JV_FAKE=1 の場合はダミー実装を返す。"""
     if os.environ.get("JV_FAKE") == "1":
         from fake_jvlink import FakeJVLink
 
@@ -77,7 +77,7 @@ def jv_open(jv, dataspec: str, fromtime: str, option: int) -> tuple[int, int, in
             res = int(ret), 0, 0, ""
         if res[0] != -301 or attempt == AUTH_RETRY:
             return res
-        # プロセスを起動して最初の JVOpen が -301 になり、開き直すと通ることが多い（2026-11-13）
+        # プロセス起動直後の初回 JVOpen で -301 が返ることがあり、クローズ後に再オープンすると解消する場合がある
         jv.JVClose()
         log.warning("JVOpen %s %s: -301。%d 秒待って開き直す", dataspec, fromtime, AUTH_RETRY_WAIT_S)
         time.sleep(AUTH_RETRY_WAIT_S)
@@ -224,14 +224,13 @@ def fetch_unit(jv, kind: str, unit: str, dataspec: str, fromtime: str, option: i
                      attempt=attempt)
         if code == -1:
             jv.JVClose()
-            # 該当データなし。「0 件で取得済み」とは扱わず、no_data として残す（計画の注意点）
+            # 該当データなし（-1）。「0 件取得済み」とは区別し status="no_data" として記録する
             entry.update(status="no_data", finished_at=now_iso())
             manifest_append(entry)
             log.warning("%s %s: 該当データなし (-1)", kind, unit)
             return entry
         if code == -301 and option == 4:
-            # option 4 で -301（認証エラー）になる種別がある（WOOD: crossclub_lab、RACE・BLDN・SNPN: 2026-11-13 お試し中）。
-            # 同じ fromtime の option 1 で開き直すと通る
+            # 一部種別では option 4 で -301（認証エラー）となるため、同一 fromtime のまま option 1 へフォールバックする
             jv.JVClose()
             log.warning("%s %s: option 4 で -301。option 1 で開き直す", kind, unit)
             option = 1

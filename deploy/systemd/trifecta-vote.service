@@ -1,7 +1,8 @@
-# 即PAT の自動投票（常駐）。本人が内容を確かめてから enable する。認証情報のファイルはリポジトリの外に置く。
-# コードを替えたら、結果待ちの注文が 0 のときに systemctl --user restart trifecta-vote.service。
+# 即PAT の自動投票サービス（常駐）。必ず本人が内容を確認してから enable すること。
+# 認証情報ファイルはリポジトリ外に保管する。
+# コード更新後は、未精算の注文が 0 件のタイミングで systemctl --user restart trifecta-vote.service を実行する。
 [Unit]
-Description=trifecta: 即PAT の自動投票（単勝基本モデル）
+Description=trifecta: 即PAT 自動投票（単勝基本モデル）
 ConditionPathExists=/mnt/c/ipatgo/ipatgo.exe
 ConditionPathExists=/mnt/c/ipatgo/.env
 [Service]
@@ -9,7 +10,7 @@ Type=simple
 Environment=TRIFECTA_RAW=/mnt/c/trifecta/jra-van/raw
 Environment=TRIFECTA_STATE=%h/trifecta-data/state
 Environment=TRIFECTA_JV_SPEC=%h/trifecta-data/spec/JV-Data仕様書__フォーマット.csv
-# Environment=TRIFECTA_DISCORD_WEBHOOK=...   # 通知を使うなら。ここではなく systemctl --user edit で override に書く
+# Environment=TRIFECTA_DISCORD_WEBHOOK=...   # Discord 通知を使う場合は直接書かず、systemctl --user edit の override に設定する
 WorkingDirectory=%h/trifecta
 ExecStart=%h/trifecta/.venv/bin/python -u scripts/vote.py run --unattended --exe /mnt/c/ipatgo/ipatgo.exe --env-file /mnt/c/ipatgo/.env
 Restart=no

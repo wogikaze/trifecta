@@ -1,12 +1,12 @@
-"""実投票（即PAT・IPATGO）。判断の台帳の WFN の馬を、WFK の賭け金で買う。
+"""即PAT（IPATGO 経由）による自動投票 CLI。判定台帳の WFN 選定馬を WFK で算出した賭け金で購入する。
 
-    uv run python scripts/vote.py preview 20261206                         # 当日の候補と、今の余裕で決めた賭け金（買わない）
-    uv run python scripts/vote.py check --exe <ipatgo.exe> --env-file <認証>  # 即PAT の購入状況・履歴を照会できるか
-    uv run python scripts/vote.py run --exe <ipatgo.exe> --env-file <認証>    # 本人の端末から自動投票を始める（START の入力）
-    uv run python scripts/vote.py run ... --unattended                      # 事前に承認した設定で入力なしに始める（常駐用）
-    uv run python scripts/vote.py reconcile <race_key> <購入円> <払戻円>      # 手で確かめた結果を記録する
+    uv run python scripts/vote.py preview 20261206                         # 当日の買い目候補と現在の資金余力に基づく賭け金を確認（投票なし）
+    uv run python scripts/vote.py check --exe <ipatgo.exe> --env-file <認証>  # 即PAT の購入状況および投票履歴の照会テスト
+    uv run python scripts/vote.py run --exe <ipatgo.exe> --env-file <認証>    # 本人の端末から自動投票を起動（プロンプトで START を入力）
+    uv run python scripts/vote.py run ... --unattended                      # 事前承認済みの設定で対話入力なしに起動（常駐サービス用）
+    uv run python scripts/vote.py reconcile <race_key> <購入円> <払戻円>      # 目視で確認した投票結果を投票台帳へ手動記録
 
-上限（1 レース・1 日・開始時からの累計赤字）は configs の limits。台帳は <TRIFECTA_STATE>/vote_book.sqlite3。
+投票上限（1 レース、1 日、開始時点からの累計赤字）は configs の limits で定義する。投票台帳の保存先は <TRIFECTA_STATE>/vote_book.sqlite3。
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ LEDGER = paths.STATE / "ledger"
 
 
 class Schedule:
-    """出走表（0B15）の race_key → 発走時刻。最新の記録のファイルが変わったときだけ読み直す。"""
+    """出走表（0B15）から取得した race_key と発走時刻の対応表。最新ファイルが更新されたときのみ再読み込みする。"""
 
     def __init__(self):
         self.key, self.value, self.layouts = None, {}, None
@@ -111,7 +111,7 @@ def main() -> None:
         s.add_argument("--exe", type=IG.Path, required=True)
         s.add_argument("--env-file", type=IG.Path, required=True)
         if name == "run":
-            s.add_argument("--unattended", action="store_true", help="事前に承認した設定で入力なしに実投票を起動する")
+            s.add_argument("--unattended", action="store_true", help="事前承認済みの設定で対話入力なしに自動投票を起動する")
     a = ap.parse_args()
     spec = K.WFKSpec.from_cfg(C.load(a.config))
     try:
@@ -121,7 +121,7 @@ def main() -> None:
     except RuntimeError as exc:
         ap.exit(1, f"{exc}\n")
     except (ValueError, OSError, KeyError, sqlite3.Error, configparser.Error) as exc:
-        # IPATGO の例外には認証情報の引数が入りうるので、中身は出さない
+        # IPATGO の例外メッセージには認証情報の引数が含まれる可能性があるため、詳細は出力しない
         ap.exit(1, f"照会または台帳の照合に失敗しました（{type(exc).__name__}）。自動送信は停止しています。\n")
 
 

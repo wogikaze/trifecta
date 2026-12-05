@@ -1,9 +1,9 @@
-"""JRA-VAN の SDK の仕様書（JV-Data<版>.xlsx の「フォーマット」シート）から、レコードのレイアウトを読む CSV を作る。
+"""JRA-VAN SDK の仕様書（JV-Data<版>.xlsx の「フォーマット」シート）から、レコードレイアウト定義用 CSV を生成する。
 
-    uv run --extra spec python scripts/jv_spec.py <SDK の JV-Data4901.xlsx>     # → TRIFECTA_JV_SPEC（既定 data/spec/）
+    uv run --extra spec python scripts/jv_spec.py <SDK の JV-Data4901.xlsx>     # TRIFECTA_JV_SPEC（既定: data/spec/）へ出力
 
-仕様書は JRA-VAN の著作物なので、リポジトリには入れない。各自 SDK（JRA-VAN Data Lab. の会員ページ）から取る。
-空の行を落として CSV にする。できた CSV から読むレイアウトは 38 種で、版 4.9.0.1 で確かめた。
+仕様書は JRA-VAN の著作物であるためリポジトリに含めない。各自 JRA-VAN Data Lab. 会員ページから SDK を取得すること。
+空行を除外して CSV に変換する。生成されるレイアウトは 38 種で、仕様書バージョン 4.9.0.1 にて動作確認済み。
 """
 from __future__ import annotations
 

@@ -1,14 +1,14 @@
-"""生データ（TRIFECTA_RAW）から parquet のテーブルを作る。
+"""生データ（TRIFECTA_RAW）から前処理済み Parquet テーブル群を生成するパイプライン。
 
-2 段に分ける。
+処理は 2 段階に分けて実行する。
 
-1. 取り込み（stage）: 生ファイル 1 つ × レコード種別 1 つごとに、全版の行を parquet にする。
-   ファイルの大きさと更新時刻が前回と同じなら読み直さない（差分更新）。
-2. 仕上げ（finalize）: stage の全ファイルを合わせ、キーごとに最新の版を残してテーブルにする。
+1. ステージング（stage）: 生ファイル × レコード種別ごとに全バージョンの行を Parquet 化する。
+   ファイルサイズと更新時刻が前回と一致する場合は再読み込みをスキップする（差分更新）。
+2. 統合（finalize）: ステージング済みファイルを結合し、主キーごとに最新のバージョンのみを残して最終テーブルを出力する。
 
-時系列オッズ（0B41）は版の統合が要らないので、年ごとに直接 `odds_ts_win/year=YYYY/` に書く。
-0B42（馬連）は発表が多すぎるので、発走 N 分前などの発表だけを `odds_ts_quinella_snap/year=YYYY/` に書く。
-O2〜O6（確定の馬連〜3連単）は大きいので、取り込みをレースの年ごとに分け、仕上げも年ごとにする。
+時系列オッズ（0B41）は版統合が不要なため、年パーティションごとに直接 `odds_ts_win/year=YYYY/` へ出力する。
+馬連時系列オッズ（0B42）は発表回数が膨大なため、発走 N 分前などのスナップショットのみを `odds_ts_quinella_snap/year=YYYY/` へ出力する。
+O2〜O6（馬連〜3連単の確定オッズ）はデータ量が大きいため、レース開催年ごとに分割してステージング・統合を行う。
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from .parse import Batch, read_records
 
 log = logging.getLogger(__name__)
 
-# 取り込みの処理を変えたら上げる。上げると stage を作り直す。
+# ステージング仕様を変更した際にインクリメントする（上げると stage を全件再構築する）
 STAGE_VERSION = 1
 
 PARSERS = {
@@ -38,17 +38,17 @@ PARSERS = {
     "UM": T.parse_um, "KS": T.parse_ks, "CH": T.parse_ch, "HC": T.parse_hc, "WC": T.parse_wc,
 }
 RACE_TYPES = ("RA", "SE", "HR", "O1")
-EXOTIC_TYPES = tuple(T.EXOTIC)  # O2〜O6。大きいので RACE_TYPES とは別に、レースの年ごとに分けて取り込む
-EXOTIC_JOBS = 4  # O2〜O6 の取り込みは 1 プロセスで数 GB 使うので、並列数をこれ以下にする
+EXOTIC_TYPES = tuple(T.EXOTIC)  # O2〜O6。データ量が大きいため RACE_TYPES とは別にレース開催年ごとに分割して処理する
+EXOTIC_JOBS = 4  # O2〜O6 の展開は 1 プロセスあたり数 GB のメモリを消費するため並列数を制限する
 
-# O2〜O6 のテーブル → (レコード種別, 年ごとに分けて書くか)
+# O2〜O6 テーブル名 -> (レコード種別, 年パーティション出力するか)
 EXOTIC_TABLES = {
     "odds_final_quinella": ("O2", False), "odds_final_wide": ("O3", False),
     "odds_final_exacta": ("O4", False), "odds_final_trio": ("O5", True),
     "odds_final_trifecta": ("O6", True),
 }
 
-# テーブル → 使うレコード種別
+# 出力テーブル名 -> 入力レコード種別リスト
 TABLES = {
     "races": ["RA"], "entries": ["SE"], "payouts": ["HR"], "odds_final": ["O1"],
     **{name: [t] for name, (t, _) in EXOTIC_TABLES.items()},
@@ -68,12 +68,12 @@ class Paths:
         return self.out / "_stage"
 
 
-# ---------------------------------------------------------------- 取り込み
+# ---------------------------------------------------------------- ステージング
 
 
 @dataclass(frozen=True)
 class Source:
-    """生ファイル 1 つ。file_no は版の同点を崩す順番（後から提供されたものほど大きく）。"""
+    """単一の生データファイル。file_no は同一作成日の版競合を解消するための優先順位（後に提供されたファイルほど大きい）。"""
 
     path: Path
     group: str  # RACE / RACE_update / DIFN / SLOP / WOOD / DIFN_update / SLOP_update / WOOD_update
@@ -94,7 +94,7 @@ def list_sources(raw: Path, types: set[str], years: set[int] | None) -> list[Sou
     if race_t:
         files = sorted(p for p in (raw / "RACE").glob("*.txt") if year_ok(p))
         out += [Source(p, "RACE", race_t, 0) for p in files]
-        # update/ は毎日の差分。年ファイルの年によらず全部読む
+        # update/ 配下は日次差分のため --years 指定に関わらず全件読み込む
         out += [Source(p, "RACE_update", race_t, 0) for p in sorted((raw / "RACE" / "update").glob("*.txt"))]
     master_t = tuple(t for t in ("UM", "KS", "CH") if t in types)
     if master_t and (raw / "DIFN" / "all.txt").exists():
@@ -103,17 +103,17 @@ def list_sources(raw: Path, types: set[str], years: set[int] | None) -> list[Sou
         out += [Source(p, "SLOP", ("HC",), 0) for p in sorted((raw / "SLOP").glob("*.txt")) if year_ok(p)]
     if "WC" in types and (raw / "WOOD" / "all.txt").exists():
         out.append(Source(raw / "WOOD" / "all.txt", "WOOD", ("WC",), 0))
-    # マスタ・調教の毎日の差分（jv_update.py が <dataspec>/update/<取得日時>.txt に書く）。年によらず全部読む。
-    # 上の一覧の後ろに足す（すでに取り込んだファイルの file_no を変えないため）
+    # マスタおよび調教の日次差分（jv_update.py が <dataspec>/update/<取得日時>.txt へ保存）は年指定に関わらず全件読み込む。
+    # 既存取り込み済みファイルの file_no を変えないよう、リスト末尾へ追加する
     for group, ts in (("DIFN", master_t), ("SLOP", ("HC",) if "HC" in types else ()),
                       ("WOOD", ("WC",) if "WC" in types else ())):
         if ts:
             out += [Source(p, f"{group}_update", ts, 0) for p in sorted((raw / group / "update").glob("*.txt"))]
-    # file_no: グループ内の名前順（年 → update の日付順）。update は同じ種類の年・all のファイルより後
+    # file_no: グループ内のファイル名順（年 -> update 日時順）。update は同じ種別の年・all ファイルより後になるよう加算
     numbered = []
     for i, s in enumerate(out):
         numbered.append(Source(s.path, s.group, s.types, i + (1000 if s.group.endswith("_update") else 0)))
-    # O2〜O6: file_no は --years によらず決まるように、年ファイルは年、update は全 update の中の順番 + 100000
+    # O2〜O6 は --years 指定で file_no が変動しないよう、年ファイルは西暦、update は全 update 通し番号 + 100000 とする
     exotic_t = tuple(t for t in EXOTIC_TYPES if t in types)
     if exotic_t:
         numbered += [Source(p, "RACE", exotic_t, int(p.stem) if p.stem.isdigit() else 0)
@@ -147,9 +147,9 @@ def _stage_one(src: Source, stage: Path, spec: Path) -> dict:
 
 
 def _stage_exotic(src: Source, stage: Path, spec: Path, chunk: int = 256) -> dict:
-    """O2〜O6 の取り込み。レコードの一覧（meta）と、レースの年ごとの組番の行を別々の parquet にする。
+    """O2〜O6 をステージングする。レコード一覧（meta）とレース年別の組番テーブルを分けて Parquet 化する。
 
-    3連単は 1 レコード 4,896 組なので、chunk レコードずつ展開してメモリを抑える。
+    3連単は 1 レコード最大 4,896 組に展開されるため、chunk 件ずつ分割処理してメモリ使用量を抑える。
     """
     layouts = load_layouts(spec)
     recs = read_records(src.path, src.types)
@@ -196,10 +196,10 @@ def stage(paths: Paths, types: set[str], years: set[int] | None, jobs: int, forc
         if not force and state.get(key, {}).get("sig") == _sig(s.path):
             continue
         todo.append((key, s))
-    log.info("取り込み: %d ファイル（変更なしで飛ばしたものを除く）", len(todo))
+    log.info("ステージング対象: %d ファイル（変更なしスキップ分を除く）", len(todo))
     if not todo:
         return
-    # O2〜O6 は 1 プロセスで数 GB 使うので並列数を抑える
+    # O2〜O6 は 1 プロセスあたり数 GB のメモリを消費するため並列数を抑える
     exotic = [(k, s) for k, s in todo if set(s.types) <= set(EXOTIC_TYPES)]
     other = [(k, s) for k, s in todo if (k, s) not in exotic]
     for batch, fn, n in [(other, _stage_one, jobs), (exotic, _stage_exotic, min(jobs, EXOTIC_JOBS))]:
@@ -222,16 +222,16 @@ def _stage_run(paths: Paths, state: dict, state_path: Path, todo: list, fn, jobs
 def _scan_stage(stage_dir: Path, rtype: str) -> pl.DataFrame:
     files = sorted(stage_dir.glob(f"*/*__{rtype}.parquet"))
     if not files:
-        raise FileNotFoundError(f"{rtype} の stage がない。先に取り込む")
-    # 既存の HR stage には refund_horses がない。新しい取込と共存させる。
+        raise FileNotFoundError(f"{rtype} のステージング済みファイルが見つかりません。先にステージングを実行してください")
+    # 旧 HR stage には refund_horses 列が存在しないため diagonal_relaxed で互換性を保つ
     return pl.concat([pl.read_parquet(f) for f in files], how="diagonal_relaxed" if rtype == "HR" else "vertical_relaxed")
 
 
-# ---------------------------------------------------------------- 仕上げ
+# ---------------------------------------------------------------- 統合（finalize）
 
 
 def _latest_records(df: pl.DataFrame, keys: list[str]) -> pl.DataFrame:
-    """長い形式（1 レコードが複数行）の表で、キーごとに最新のレコードの行だけを残す。"""
+    """縦持ちテーブル（1 レコードが複数行に展開された形式）から、キーごとの最新レコードに属する行のみを残す。"""
     recs = df.select([*keys, "created_date", "_rank", "_order", "data_kubun"]).unique()
     best = T.latest(recs.with_columns(_o=pl.col("_order")), keys).select(pl.col("_o").alias("_order"))
     return df.join(best, on="_order", how="semi").drop(["_rank", "_order"])
@@ -255,7 +255,7 @@ def build_races(paths: Paths) -> pl.DataFrame:
 def build_entries(paths: Paths, races: pl.DataFrame) -> tuple[pl.DataFrame, dict]:
     raw = _scan_stage(paths.stage, "SE")
     df = T.latest(raw.with_columns(_r=pl.col("_rank")), ["race_key", "horse_id"])
-    # 古い版にしかいない馬（出馬表の前に回避した馬など）を落とす: レース内の最大の版より低い行
+    # 旧版にしか存在しない馬（出馬表確定前の回避馬など）を除外するため、レース内最大ランクより低い行を落とす
     stale = pl.col("_r") < pl.col("_r").max().over("race_key")
     info = {"stale_dropped": int(df.filter(stale).height),
             "not_in_races": int(df.join(races, on="race_key", how="anti").height)}
@@ -306,15 +306,15 @@ def _exotic_cols(rtype: str) -> list[str]:
 
 
 def build_exotic(paths: Paths, races: pl.DataFrame, name: str) -> int:
-    """O2〜O6 の確定オッズ。レースごとに最新のレコードを選び、そのレコードの組番を全部残す。
+    """O2〜O6 の確定オッズを構築する。レースごとに最新レコードを採用し、そのレコードの全組番を出力する。
 
-    取り込みはレースの年ごとに分けてあるので、仕上げも年ごとに読む。partitioned なら
-    `<name>/year=YYYY/part-000.parquet`、そうでなければ 1 ファイルにまとめる。
+    ステージングがレース開催年ごとに分割されているため、統合も年単位で読み込む。
+    partitioned=True なら `<name>/year=YYYY/part-000.parquet`、False なら単一ファイルにまとめる。
     """
     rtype, partitioned = EXOTIC_TABLES[name]
     metas = sorted(paths.stage.glob(f"*/*__{rtype}__meta.parquet"))
     if not metas:
-        raise FileNotFoundError(f"{rtype} の stage がない。先に取り込む")
+        raise FileNotFoundError(f"{rtype} のステージング済みファイルが見つかりません。先にステージングを実行してください")
     meta = pl.concat([pl.read_parquet(f) for f in metas], how="vertical_relaxed")
     best = T.latest(meta.with_columns(_o=pl.col("_order")), ["race_key"])
     best = best.filter(pl.col("data_kubun") != "0").join(races.select("race_key"), on="race_key", how="semi")
@@ -356,7 +356,7 @@ def _ts_chunk(files: list[str], out_file: str, spec: str) -> dict:
     stats |= {"records": len(b), "bad_length": b.bad_length}
     if not len(b):
         return stats
-    # 同じ発表時刻（分単位）に 2 回発表されることがある
+    # 同一発表時刻（分単位）に複数回発表されることがあるため重複を解消する
     keep = _dedup_same_minute(b, "単勝票数合計")
     stats["duplicate_records"] = len(b) - len(keep)
     b = b.take(keep)
@@ -373,9 +373,9 @@ def _ts_chunk(files: list[str], out_file: str, spec: str) -> dict:
 
 def _ts_years(paths: Paths, src_dir: str, out_name: str, state_name: str, years: set[int] | None, jobs: int,
               force: bool, chunk: int, submit) -> None:
-    """時系列オッズの年フォルダごとの組み立て。フォルダのファイル数・大きさ・更新時刻が変わった年だけ作り直す。
+    """時系列オッズを年ディレクトリ単位で構築する。ファイル数、合計サイズ、最新更新時刻に変化があった年のみ再構築する。
 
-    submit(ex, y, files, out_file) が 1 チャンク分の Future を返す。
+    submit(ex, y, files, out_file) は 1 チャンク分の Future を返すコールバック。
     """
     src = paths.raw / src_dir
     out = paths.out / out_name
@@ -386,7 +386,7 @@ def _ts_years(paths: Paths, src_dir: str, out_name: str, state_name: str, years:
         if years is not None and y not in years:
             continue
         files = sorted(e.path for e in os.scandir(ydir) if e.name.endswith(".txt"))
-        # E: ドライブ（WSL の drvfs）は stat が遅いので並列に取る
+        # Windows 側ドライブ（WSL drvfs）上では stat が遅いためスレッド並列で取得する
         with ThreadPoolExecutor(max_workers=32) as tp:
             stats = list(tp.map(os.stat, files))
         sig = {"n": len(files), "size": sum(st.st_size for st in stats),
@@ -436,8 +436,8 @@ def _read_ts_files(files: list[str], rtype: str) -> tuple[list[bytes], dict]:
 
 
 def _dedup_same_minute(b: Batch, vote_field: str) -> np.ndarray:
-    """同じ race_key・データ区分・発表月日時分の発表が 2 つ以上あれば、票数合計が多い方（後の発表）を残す。
-    同じならファイルで後の行。残す行の位置を昇順で返す。"""
+    """同一の race_key、データ区分、発表月日時分が重複した場合、票数合計が大きい発表（より後の発表）を採用する。
+    票数合計も同値ならファイル後半の行を残し、採用行インデックスを昇順で返す。"""
     rec = pl.DataFrame({
         "k": T.race_key(b), "kb": b.str("データ区分"), "t": b.str("発表月日時分"),
         "v": np.nan_to_num(b.num(vote_field), nan=-1.0),
@@ -447,11 +447,11 @@ def _dedup_same_minute(b: Batch, vote_field: str) -> np.ndarray:
 
 
 def select_snapshots(rec: pl.DataFrame, minutes=SNAP_MINUTES) -> pl.DataFrame:
-    """発表の一覧（i, race_key, data_kubun, announced_at, post_at）から、スナップショットに使う発表を選ぶ。
+    """発表一覧（i, race_key, data_kubun, announced_at, post_at）からスナップショット対象を選定する。
 
-    N 分前: データ区分 1（中間）で announced_at <= post_at - N 分の最後の発表。
-    last: 全発表の最後（announced_at → データ区分の順位 → 読んだ順）。
-    戻り値は (i, snap, announced_at)。1 つの発表が複数の snap に使われれば、その数だけ行がある。
+    N 分前: データ区分 1（中間オッズ）のうち announced_at <= post_at - N 分の最新発表。
+    last: 全発表のうち最新（announced_at、データ区分順位、読み込み順の優先順）。
+    返り値は (i, snap, announced_at)。同一発表が複数スナップショットに該当する場合は重複行を返す。
     """
     rank = T.KUBUN_RANK["O2"]
     mid = rec.filter((pl.col("data_kubun") == "1") & pl.col("announced_at").is_not_null()
@@ -519,7 +519,7 @@ def build_odds_ts_quinella_snap(paths: Paths, years: set[int] | None, jobs: int,
 def run(paths: Paths, tables: list[str], years: set[int] | None, jobs: int, force: bool) -> None:
     types = {t for name in tables for t in TABLES[name]}
     if types - {"UM", "KS", "CH", "HC", "WC"}:
-        types.add("RA")  # レースの一覧で絞る
+        types.add("RA")  # 対象レース一覧の絞り込みに RA が必要
     if types:
         stage(paths, types, years, jobs, force)
     paths.out.mkdir(parents=True, exist_ok=True)

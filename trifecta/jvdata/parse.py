@@ -1,7 +1,7 @@
-"""固定長レコードを numpy の 2 次元配列にして、列ごとにまとめて切り出す。
+"""固定長レコード群を NumPy の 2 次元 uint8 配列として一括展開・パースするモジュール。
 
-1 行ずつ Python で切るのは遅いので、同じ種別の行を (行数, レコード長) の uint8 配列に詰め、
-項目はその列範囲として取り出す。数値は桁ごとの演算で変換し、数字でない値（空白、`----` など）は欠損にする。
+Python ループで 1 行ずつスライスする代わりに、(行数, レコード長) の行列から列スライスで項目を切り出す。
+数値項目は桁単位のベクトル演算で変換し、空白や `----` などの非数値は欠損（NaN）として扱う。
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ _D0, _D9, _SP = ord("0"), ord("9"), ord(" ")
 
 
 def read_records(path: Path, types: Iterable[str]) -> dict[str, list[bytes]]:
-    """ファイルを 1 行ずつ読み、先頭 2 バイトのレコード種別ごとに行を集める。"""
+    """生データファイルを 1 行ずつ読み込み、先頭 2 バイトのレコード種別ごとに分類して返す。"""
     want = {t.encode() for t in types}
     out: dict[str, list[bytes]] = {t: [] for t in types}
     with open(path, "rb", buffering=1 << 22) as f:
@@ -29,12 +29,12 @@ def read_records(path: Path, types: Iterable[str]) -> dict[str, list[bytes]]:
 
 
 class Batch:
-    """同じレコード種別の行の集まり。"""
+    """同一レコード種別の行をまとめたバッチ。"""
 
     def __init__(self, layout: Layout, lines: list[bytes]):
         self.layout = layout
         n, width = len(lines), layout.length
-        # 長さの合わない行は数えておき、右を空白で埋めるか切って揃える
+        # 規定長と異なる行数を記録し、右側を空白埋めまたは切り詰めて長さを揃える
         self.bad_length = sum(len(x) != width for x in lines)
         buf = b"".join(x.ljust(width)[:width] for x in lines)
         self.mat = np.frombuffer(buf, dtype=np.uint8).reshape(n, width) if n else np.zeros((0, width), np.uint8)
@@ -60,26 +60,26 @@ class Batch:
         return self.mat[:, idx]
 
     def raw(self, name: str | Field, i: int | None = 0) -> np.ndarray:
-        """バイト列のまま（numpy の S 型）。"""
+        """生バイト列のまま取得する（NumPy の固定長文字列 S 型）。"""
         f = self._field(name)
         a = np.ascontiguousarray(self._cols(f, i))
         return a.view(f"S{f.length}").reshape(a.shape[:-1])
 
     def str(self, name: str | Field, i: int | None = 0) -> np.ndarray:
-        """ASCII の項目を文字列にする（末尾の空白は numpy が残す。前後の空白を除く）。"""
+        """ASCII 項目をデコードし、前後の空白を除去して返す。"""
         r = self.raw(name, i)
         return np.char.strip(np.char.decode(r, "ascii", errors="replace"))
 
     def text(self, name: str | Field, i: int | None = 0) -> list[str]:
-        """全角を含む項目を cp932 で読み、前後の空白（全角を含む）を除く。"""
+        """全角文字を含む項目を cp932 でデコードし、前後の空白（全角含む）を除去して返す。"""
         r = self.raw(name, i)
         return [x.decode("cp932", errors="replace").strip() for x in r.tolist()]
 
     def num(self, name: str | Field, i: int | None = 0, scale: float = 1.0, signed: bool = False) -> np.ndarray:
-        """数字の項目を float64 にする。数字として読めない値は NaN。
+        """数値項目を float64 配列へ変換する。数値として解釈できない値は NaN とする。
 
-        前に空白があるのは許す（右詰め）。すべて空白、途中に空白や記号があれば NaN。
-        signed=True なら先頭 1 バイトの `+` / `-` / 空白を符号として読む。
+        右詰め数値の先頭空白は許容する。全空白、途中の空白、非数字記号を含む場合は NaN となる。
+        signed=True を指定した場合、先頭 1 バイトの `+`、`-`、空白を符号として解釈する。
         """
         a = self._cols(self._field(name), i).astype(np.int16)
         sign = None

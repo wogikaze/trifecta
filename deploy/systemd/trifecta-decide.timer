@@ -1,5 +1,5 @@
 [Unit]
-Description=trifecta: 当日の判断を毎朝 7:55 に起動（開催日でなければすぐ終わる）
+Description=trifecta: 毎朝 7:55 に当日推論を起動（非開催日は自動終了）
 [Timer]
 OnCalendar=*-*-* 07:55:00
 Persistent=true

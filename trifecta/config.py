@@ -1,4 +1,4 @@
-"""設定（configs/<名前>.yaml）を読む。"""
+"""モデル設定ファイル（configs/<モデル名>.yaml）を読み込む。"""
 from __future__ import annotations
 
 from pathlib import Path

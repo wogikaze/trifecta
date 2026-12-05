@@ -1,27 +1,26 @@
-"""オッズ → レース内の勝率（市場確率）。データソースに依存しない。
+"""オッズからレース内の勝率（市場確率）を算出するユーティリティ。データソースに依存しない汎用実装。
 
-入力は 1 行 1 頭の long DataFrame（``race_id``, ``odds`` など。列名は引数で変えられる）。
-オッズが欠損・0 以下の馬（取消・除外）は確率 NaN にし、残りで 1 に正規化する。
+入力は 1 行 1 頭の縦持ち DataFrame（既定列名は ``race_id``、``odds``。引数で変更可能）。
+オッズが欠損または 0 以下の馬（取消、除外など）は確率 NaN とし、残りの馬で合計 1 に正規化する。
 
     implied_probs(df, method="proportional" | "power" | "shin" | "goto",
                   race="race_id", odds="odds") -> pd.Series   # df と同じ index
-    overround(df, race="race_id", odds="odds") -> pd.Series   # レースごとの Σ1/odds
+    overround(df, race="race_id", odds="odds") -> pd.Series   # レースごとの Σ(1 / odds)
 
-方法（q_i = 1/o_i、S = Σq_i）:
+変換手法（q_i = 1 / o_i、S = Σq_i）:
 
-- proportional: p_i = q_i / S。
-- power: p_i = q_i^k、Σp=1 となる k をレースごとに二分法で解く。
-- shin: Shin (1992/1993) のインサイダーモデル。
-  p_i = (sqrt(z² + 4(1−z) q_i²/S) − z) / (2(1−z))、Σp=1 となる z ∈ [0,1) を解く。
-  PyPI の ``shin`` は Python 3.14 でビルドできなかったので自前実装。
-- goto: goto_conversion (Goto 2024, MIT) の式を移植。
-  se_i = sqrt(q_i(1−q_i)/q_i) = sqrt(1−q_i)、p_i = q_i − se_i·(S−1)/Σse。
-  負の確率が出る・S≤1 のレースは proportional にフォールバック
-  （PyPI 版 ``multiplicativeIfImprudentOdds=True`` と同じ）。
-  PyPI の ``goto-conversion`` 4.x は無関係な画像・文章変換コード（PIL/torch の任意 import）を
-  同梱しているため依存に入れず、式だけ移植した。
+- proportional: p_i = q_i / S による比例正規化。
+- power: p_i = q_i^k とし、Σp = 1 となる指数 k をレースごとに二分法で解く。
+- shin: Shin (1992/1993) のインサイダー取引モデル。
+  p_i = (sqrt(z^2 + 4(1 - z) q_i^2 / S) - z) / (2(1 - z)) とし、Σp = 1 となる z ∈ [0, 1) を解く。
+  PyPI の ``shin`` は Python 3.14 でビルドできないため自前実装としている。
+- goto: goto_conversion (Goto 2024, MIT) の変換式を移植。
+  se_i = sqrt(1 - q_i) として p_i = q_i - se_i * (S - 1) / Σse を求める。
+  負の確率が生じるレースまたは S <= 1 のレースでは proportional にフォールバックする
+  （PyPI 版の ``multiplicativeIfImprudentOdds=True`` と同等）。
+  PyPI の ``goto-conversion`` 4.x には画像・テキスト処理など無関係なコードが含まれるため、計算式のみ移植している。
 
-いずれも固定オッズ向けの補正で、パリミュチュエルの JRA で効くかは時系列分割で確かめてから使う。
+これらはいずれも固定オッズ市場向けの補正手法であり、パリミュチュエル方式の JRA で有効かは時系列分割で検証したうえで使用する。
 """
 
 from __future__ import annotations
@@ -81,13 +80,13 @@ def _goto(q, g, gsum):
     se = np.sqrt(np.clip(1 - q, 0, None))
     p = q - se * ((S - 1) / gsum(se))[g]
     bad = (gsum((p <= 0).astype(float)) > 0) | (S <= 1)
-    return np.where(bad[g], q, p)  # bad なレースは q のまま → 正規化で proportional
+    return np.where(bad[g], q, p)  # 異常値が出たレースは q をそのまま残し、後段の正規化で proportional と同値にする
 
 
 def implied_probs(
     df: pd.DataFrame, method: str = "proportional", race: str = "race_id", odds: str = "odds"
 ) -> pd.Series:
-    """オッズからレース内の勝率を返す。無効なオッズの行は NaN。"""
+    """オッズからレース内の市場確率を算出する。オッズが無効な行は NaN とする。"""
     if method not in METHODS:
         raise ValueError(f"method は {METHODS} のいずれか: {method!r}")
     valid, g, q, gsum = _groups(df, race, odds)

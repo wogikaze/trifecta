@@ -1,12 +1,12 @@
-"""賭け金（WFK）: WFN が選んだ馬を、今の余裕に合わせて買う。
+"""賭け金計算モジュール（WFK）。WFN で選定された馬に対し、現在の資金余力に応じて購入額を決定する。
 
-1 レースの賭け金 = 余裕 × λ × ケリーの比 × 配分の係数（unit 円単位に四捨五入）。
-- 余裕 = 開始時からの累計赤字の上限 + 精算済みの損益 − 結果待ち。
-- ケリーの比は、目減りを見込んだオッズ O_adj = O·exp(δ) で (p·O_adj − 1)/(O_adj − 1)、0 未満は 0。
-  δ（DriftStake）は 10 分前から確定までのオッズの下がり方の見込み。
-- 配分の係数 = min(1, pace × その日の残りの枠 / (その日の残りのレースの数 × mu_adj × λ × 余裕))。
-  午前に枠を使い切らないため。
-- 1 レースの上限・その日の残りの枠・余裕を超える分は、比を保って縮める（unit 円単位に切り捨て）。
+1 レースの賭け金 = 資金余力 × λ × オッズ下落補正後ケリー比率 × ペーシング係数（unit 円単位に四捨五入）。
+- 資金余力 = 開始時点からの累計赤字上限 + 精算済み損益 - 未確定の投票額。
+- ケリー比率はオッズ下落を見込んだ補正オッズ O_adj = O * exp(δ) で (p * O_adj - 1) / (O_adj - 1) を計算し、負値は 0 とする。
+  δ（DriftStake）は発走 10 分前から確定までのオッズ下落予測値。
+- ペーシング係数 = min(1, pace * 当日残枠 / (当日の残レース数 * mu_adj * λ * 資金余力))。
+  午前中のレースで日次上限を使い切らないように配分する役割を持つ。
+- 1 レース上限、当日残枠、資金余力のいずれかを超える場合は、各馬の比率を保ったまま縮小する（unit 円単位切り捨て）。
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ class DriftStake:
                    edge_clip=(float(d["edge_clip"][0]), float(d["edge_clip"][1])), trend=float(d["trend"]))
 
     def delta(self, p: np.ndarray, p_o: np.ndarray, odds: np.ndarray) -> np.ndarray:
-        """δ = beta0 + ((x − mu)/sd)·beta[1:] + trend、x = (clip(edge), log O, clip(edge)·log O, (log O)²)、edge = log p − log p_O。"""
+        """オッズ下落予測値 δ = beta0 + ((x - mu) / sd) * beta[1:] + trend を算出する。x = (clip(edge), log O, clip(edge) * log O, (log O)^2)、edge = log p - log p_O。"""
         e = np.clip(np.log(np.asarray(p, float)) - np.log(np.asarray(p_o, float)), *self.edge_clip)
         lo = np.log(np.asarray(odds, float))
         x = np.column_stack([e, lo, e * lo, lo ** 2])
@@ -60,14 +60,14 @@ class WFKSpec:
 
 
 def kelly_adj(spec: WFKSpec, p, p_o, odds) -> np.ndarray:
-    """目減りを見込んだオッズでのケリーの比（0 未満は 0）。"""
+    """オッズ下落補正後オッズに基づくケリー比率を算出する（負値は 0 に切り上げ）。"""
     p, p_o, o = (np.asarray(x, float) for x in (p, p_o, odds))
     oa = np.maximum(o * np.exp(spec.drift.delta(p, p_o, o)), 1.0 + 1e-9)
     return np.maximum((p * oa - 1.0) / (oa - 1.0), 0.0)
 
 
 def race_stakes(spec: WFKSpec, p, p_o, odds, *, room: float, spent_today: float, n_remaining: int) -> np.ndarray:
-    """1 レースの馬ごとの賭け金（円）。room = 累計赤字の上限 + 精算済みの損益 − 結果待ち。n_remaining はこのレースを含む。"""
+    """1 レースの各候補馬に対する賭け金（円）を算出する。room = 累計赤字上限 + 精算済み損益 - 未確定の投票額。n_remaining には当該レースを含む。"""
     p, p_o, o = (np.asarray(x, float) for x in (p, p_o, odds))
     if not (np.isfinite(p).all() and np.isfinite(p_o).all() and np.isfinite(o).all()) or (p_o <= 0).any() or (o <= 1).any():
         raise ValueError("確率またはオッズを確認できません")
@@ -89,7 +89,7 @@ def race_stakes(spec: WFKSpec, p, p_o, odds, *, room: float, spent_today: float,
 
 
 def day_schedule(card_dir: Path, day: str, layouts: dict) -> dict[str, object]:
-    """その開催日の出走表（0B15 の最新の記録）の race_key → 発走時刻。中止などで発走時刻のないレースは入らない。"""
+    """当日の最新出走表（0B15）から race_key -> 発走時刻の対応表を作成する。中止などで発走時刻がないレースは含めない。"""
     from trifecta.live import parse as P
 
     files = sorted(Path(card_dir).glob(f"{day}_*.txt"))
@@ -100,7 +100,7 @@ def day_schedule(card_dir: Path, day: str, layouts: dict) -> dict[str, object]:
 
 
 def remaining(schedule: dict[str, object], race_key: str) -> int:
-    """このレースを含む、その日のこのレースの発走以後のレースの数。出走表にないレースは 0。"""
+    """当該レースを含む当日残レース数を返す。出走表に存在しないレースは 0 を返す。"""
     if race_key not in schedule:
         return 0
     post = schedule[race_key]

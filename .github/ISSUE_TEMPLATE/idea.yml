@@ -1,5 +1,5 @@
-name: アイデア・観察
-description: 試したい作り、気づいたこと、第三者の記録
+name: アイデア・観察メモ
+description: 検証したいアイデア、運用上の気づき、外部知見を記録する
 title: "idea: "
 labels: ["idea"]
 body:
@@ -7,11 +7,11 @@ body:
     id: original
     attributes:
       label: 原文
-      description: 言われたこと・書かれたことをそのまま（要約しない）
+      description: 共有されたアイデアや観察内容を要約せず、原文のまま記録してください。
     validations:
       required: true
   - type: textarea
     id: measure
     attributes:
-      label: どう測るか
-      description: どのモデル・期間・指標で確かめるか（わかる範囲で）
+      label: 検証方法
+      description: どのモデル、期間、評価指標で検証するかを分かる範囲で記載してください。

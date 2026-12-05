@@ -1,8 +1,8 @@
-"""発走前の情報の特徴量 prerace_v1。1 行 = 1 レースの 1 出走馬。
+"""発走前情報に基づく特徴量 prerace_v1（1 行 = 1 レース × 1 出走馬）。
 
-`prerace_cov.build_covariates` の共変量のうち、features_v1 にないものだけを `pr_` を付けて返す。
-調教は train_date < レースの日、過去のレースは date < レースの日だけを使う（tests/test_features_prerace.py）。
-障害のレースは build_covariates の対象外なので行がない（結合すると欠損）。
+`prerace_cov.build_covariates` が生成する共変量テーブルのうち、features_v1 と重複しない項目に `pr_` 接頭辞を付けて返す。
+調教は train_date < 対象レース日、過去走は date < 対象レース日のみを参照する。
+障害レースは build_covariates の対象外となるため、結合時は欠損となる。
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from trifecta.features import prerace_cov as P
 from trifecta.paths import PROCESSED as DATA_DIR
 
 VERSION = "prerace_v1"
-FROM_YEAR = 2004   # 探索の母集団（preds_offset_lgbm）の最初の年。これより前のレースの行は作らない（過去の成績には使う）
+FROM_YEAR = 2004   # 学習母集団の開始年。これより前のレースは出力対象外（過去成績の集計には使用）
 
 # 列名 -> (build_covariates の列, 説明)
 FEATURES = {
@@ -39,7 +39,7 @@ FEATURES = {
 
 def build_years(races: pl.DataFrame, entries: pl.DataFrame, slope: pl.DataFrame, wood: pl.DataFrame,
                 cc: P.CovConfig = P.CovConfig(), from_year: int = FROM_YEAR) -> pl.DataFrame:
-    """年ごとに build_covariates を呼ぶ（調教との結合が大きくならないように）。入力は load_sources と同じ列。"""
+    """調教テーブルとの結合サイズを抑えるため、年単位で build_covariates を呼び出して結合する。入力は load_sources と同一スキーマ。"""
     yr = races.select("race_key", pl.col("date").dt.year().alias("yr"))
     out = []
     for y in sorted(v for v in yr["yr"].unique().to_list() if v >= from_year):

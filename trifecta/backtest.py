@@ -1,14 +1,14 @@
-"""後からの再生（検証）。processed に結果が入った期間を、当日と同じ式（policy.wfn・policy.wfk）で再生する。
+"""バックテスト（事後検証）エンジン。確定結果が揃った期間を対象に、当日推論と同じ関数（policy.wfn、policy.wfk）で回収率を評価する。
 
-- 予測: 学習の表（frame）の行に、学習済みの 3 つのモデルを当てる（f・p_nomkt・p_naive）。
-- 判断のオッズ: 発走 10 分前の単勝オッズ（中間で announced_at <= 発走 − 10 分の最後の発表、market_odds_10）。
-  10 分前のオッズのある馬の全部に予測があるレースだけを使う（当日の horse_set_mismatch に当たる）。
-- 選ぶ: wfn.select（当日と同じ関数）。
-- 精算: 確定の払戻 + 自分の賭け金が単勝の総票数に入る影響（payout.effective_pay、控除率 win_takeout）。
-  単勝の不成立・特払・返還のあるレースは落とす。
-- WFN: 選ぶ段の賭け金（100 万円 × 0.1 のケリー、切り捨て）のまま。回収率と開催日ブートストラップの CI。
-- WFK: 開始資金（start_loss_yen）から、発走 − decision_min_before_post 分の順に wfk.race_stakes で賭け、
-  発走 + result_min_after_post 分に精算する（上限は当日と同じ）。
+- 予測: 学習用テーブル（frame）の行に対して、学習済み 3 モデル（f、p_nomkt、p_naive）で推論する。
+- 判断時オッズ: 発走 10 分前の単勝オッズ（中間オッズのうち announced_at <= 発走 - 10 分の最新発表、market_odds_10）。
+  10 分前オッズが存在する全出走馬に予測値が揃っているレースのみを対象とする（当日推論の horse_set_mismatch 除外に相当）。
+- 買い目選定: 当日推論と同じ wfn.select を使用する。
+- 払戻精算: 確定払戻金に加え、自身の賭け金が単勝プールに加わることによるオッズ低下を考慮する（payout.effective_pay、控除率 win_takeout）。
+  単勝の不成立、特払、返還が発生したレースは除外する。
+- WFN 評価: 選定時の基準賭け金（100 万円 × 0.1 ケリー、100 円単位切り捨て）のまま集計し、回収率と開催日ブートストラップの 95% 信頼区間を算出する。
+- WFK 評価: 初期資金（start_loss_yen）から開始し、発走 - decision_min_before_post 分の時刻順に wfk.race_stakes で賭け金を算出して投票、
+  発走 + result_min_after_post 分に精算する（各種上限は当日実投票と同じ）。
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def _boosters(d: Path, prefix: str, seeds) -> list:
 
 def predict_rows(cfg: dict, date_from: str, date_to: str, threads: int = 4, model_dir: Path | None = None,
                  naive: lgb.Booster | None = None) -> pd.DataFrame:
-    """frame の [date_from, date_to] の行の f・p_nomkt・p_naive（race_key, umaban の順）。naive を渡すとその Booster を使う。"""
+    """学習用テーブルの [date_from, date_to] 期間について f、p_nomkt、p_naive を予測する（race_key, umaban 順）。naive を渡した場合はその Booster を使用する。"""
     from trifecta import train as T
 
     md = Path(model_dir) if model_dir else C.model_dir(cfg)
@@ -66,14 +66,14 @@ def predict_rows(cfg: dict, date_from: str, date_to: str, threads: int = 4, mode
 
 
 def win_payouts() -> pl.DataFrame:
-    """単勝の払戻（100 円あたり）。不成立・特払・返還のあるレースは落とす。"""
+    """単勝の確定払戻テーブル（100 円あたり）。不成立、特払、返還のあるレースは除外する。"""
     pw = pl.read_parquet(paths.PROCESSED / "payouts.parquet").filter(pl.col("bet_type") == "win")
     bad = pw.filter((pl.col("not_established") == 1) | (pl.col("special_payout") == 1) | (pl.col("refund") == 1))["race_key"]
     return pw.filter(~pl.col("race_key").is_in(bad.unique().implode()))
 
 
 def win_rows(pred: pd.DataFrame) -> pd.DataFrame:
-    """判断のオッズ（10 分前）・払戻・総票数を付けた単勝の行。10 分前のオッズのある馬の全部に予測があるレースだけ。"""
+    """発走 10 分前オッズ、確定払戻、単勝総票数を結合した評価用テーブルを作成する。10 分前オッズがある全馬に予測値が揃うレースのみを残す。"""
     keys = pred["race_key"].unique().tolist()
     o10 = (mo.pre_deadline_odds(10).filter(pl.col("race_key").is_in(keys))
            .filter((pl.col("win_status") == "ok") & (pl.col("win_odds") > 0))
@@ -95,7 +95,7 @@ def win_rows(pred: pd.DataFrame) -> pd.DataFrame:
 
 
 def select_all(rows: pd.DataFrame, sp: W.WFNSpec, unit_cut: bool = True) -> pd.DataFrame:
-    """レースごとに wfn.select を当て、選んだ馬の行（p・p_o・ev・stake_wfn）を返す。"""
+    """レースごとに wfn.select を適用し、選定された馬の行（p、p_o、ev、stake_wfn を含む）を返す。"""
     out = []
     for _, g in rows.groupby("race_key", sort=False):
         s = W.select(g["o10"].to_numpy(float), g["f"].to_numpy(float), g["p_nomkt"].to_numpy(float),
@@ -142,7 +142,7 @@ def roi_stats(bets: pd.DataFrame, stake_col: str, ret_col: str, days: np.ndarray
 
 
 def schedule_counts(date_from: str, date_to: str) -> pd.DataFrame:
-    """その日の、このレースの発走以後の（中止でない）レースの数（このレースを含む）。"""
+    """各開催日において、当該レース以降の発走予定レース数（中止を除き、当該レース自身を含む）を算出する。"""
     r = (pl.read_parquet(paths.PROCESSED / "races.parquet", columns=["race_key", "date", "post_at", "is_cancelled"])
          .filter(pl.col("date").is_between(pd.Timestamp(date_from).date(), pd.Timestamp(date_to).date()) & ~pl.col("is_cancelled"))
          .sort("date", "post_at", "race_key").to_pandas())
@@ -152,11 +152,11 @@ def schedule_counts(date_from: str, date_to: str) -> pd.DataFrame:
 
 def simulate_wfk(sel: pd.DataFrame, spec: K.WFKSpec, decision_min: float, result_min: float, n_rem: pd.DataFrame,
                  takeout: float) -> tuple[pd.DataFrame, dict]:
-    """開始資金から順に賭ける。返り値: (馬ごとの stake_wfk・ret_wfk, 要約)。"""
+    """初期資金から時系列順に WFK で賭け金を算出して精算する。返り値: (馬ごとの stake_wfk と ret_wfk を追加した DataFrame, 収支サマリ)。"""
     sel = sel.merge(n_rem, on="race_key", how="left").sort_values(["post_at", "race_key", "umaban"]).reset_index(drop=True)
     sel["stake_wfk"] = 0.0
     sel["ret_wfk"] = 0.0
-    pend: list[tuple[pd.Timestamp, float, float]] = []   # (精算の時刻, 払戻, 賭け金)
+    pend: list[tuple[pd.Timestamp, float, float]] = []   # (精算時刻, 払戻額, 賭け金)
     settled = pending = 0.0
     cur_day, spent = None, 0.0
     min_room, n_skip = spec.start_loss_limit, 0
@@ -216,11 +216,11 @@ def run(cfg: dict, date_from: str, date_to: str) -> dict:
 
 
 def calibrate_mu_adj(cfg: dict, year: int, model_dir: Path | None = None) -> dict:
-    """WFK の mu_adj: その年の（中止でない）全レースあたりの、WFN の馬の目減り補正後のケリーの比の和の平均。次の年の設定に使う。
+    """翌年設定用の WFK パラメータ mu_adj（1 レースあたりのオッズ下落補正後ケリー比率和の平均）を算出する。
 
-    その年に実際に使えたもので作る: naive はその年を予測する学習（year − train_window 〜 year − 1）、
-    目減りの係数はその年向け（calibrate_drift(year)）。WFN の馬は選ぶ段の切り（100 円）の前の全部
-    （ev > ev_gt かつ 2 つのフィルタ）。
+    対象年に実運用で利用可能だった条件を再現するため、naive モデルは year - train_window 〜 year - 1 で学習し、
+    オッズ下落モデルには当該年向けの calibrate_drift(year) を用いる。
+    対象候補には、100 円未満の足切りを行う前の WFN 通過馬すべて（ev > ev_gt かつ 2 フィルタ通過）を含める。
     """
     from trifecta import train as T
 
@@ -237,9 +237,12 @@ def calibrate_mu_adj(cfg: dict, year: int, model_dir: Path | None = None) -> dic
 
 
 def calibrate_drift(cfg: dict, target_year: int, last_date: str | None = None, model_dir: Path | None = None) -> dict:
-    """目減りの見込み δ の係数（wfk.drift）を作る。target_year − 2・− 1 年の勝ち馬で、log(確定オッズ / 10 分前のオッズ) を
-    x = (clip(edge), log O, clip(edge)·log O, (log O)²) にリッジ回帰（標準化、切片は罰しない）。
-    trend = (target_year − 当てはめた年の平均) × (前年 − 前々年の、勝ち馬の log(確定/10 分前) の年の平均の差)。"""
+    """オッズ下落予測値 δ（wfk.drift）の係数を推定する。
+
+    target_year - 2 年および target_year - 1 年の勝ち馬を対象に、log(確定オッズ / 10 分前オッズ) を
+    x = (clip(edge), log O, clip(edge) * log O, (log O)^2) へリッジ回帰する（標準化あり、切片は正則化しない）。
+    trend は (target_year - 学習年の平均) * (前年と前々年における勝ち馬の log(確定オッズ / 10 分前オッズ) 年平均の差) で外挿する。
+    """
     dc = cfg["policy"]["wfk"]["drift_fit"]
     fit_years = [target_year - 2, target_year - 1]
     last = last_date or f"{target_year - 1}-12-31"
@@ -266,7 +269,7 @@ def calibrate_drift(cfg: dict, target_year: int, last_date: str | None = None, m
     sd[sd == 0] = 1
     Z = np.column_stack([np.ones(len(X)), (X - mu) / sd])
     beta = np.linalg.solve(Z.T @ Z + dc["ridge_l2"] * np.diag([0.0, 1, 1, 1, 1]), Z.T @ lr[tr])
-    # 市場の傾き: 勝ち馬の log(確定 / 10 分前) の年の平均
+    # 市場全体の年次傾き: 勝ち馬における log(確定オッズ / 10 分前オッズ) の年平均
     m10 = mo.pre_deadline_odds(10).select("race_key", pl.col("umaban").cast(pl.Int64),
                                           pl.when(pl.col("win_status") == "ok").then(pl.col("win_odds")).alias("o10"))
     pw = win_payouts().select("race_key", pl.col("combination").cast(pl.Int64).alias("umaban"))

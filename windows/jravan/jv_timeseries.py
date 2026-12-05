@@ -1,13 +1,13 @@
-"""時系列オッズ（0B41: 単複枠、0B42: 馬連）を、レースごとに JVRTOpen で取得する。
+"""時系列オッズ（0B41: 単複枠、0B42: 馬連）をレース単位で JVRTOpen から取得するスクリプト。
 
-レースの key は、セットアップで取った RA（raw\\RACE\\<年>.txt）から作る。
-JRA の競馬場（コード 01〜10）だけを対象にし、新しい年から古い年へ進む。
-同じ key は 1 回だけ開く（2 回目以降に古い版が返る報告がある: jrvltsql #288）。
+対象レースの key はセットアップ取得済みの RA（raw\\RACE\\<年>.txt）等から収集する。
+JRA の 10 競馬場（コード 01〜10）のみを対象とし、新しい年から古い年へ向かって遡って取得する。
+同一 key を複数回開くと古い版が返る既知事例（jrvltsql #288）があるため、各 key は 1 回のみ取得する。
 
-例:
-  python jv_timeseries.py 2026 2003            # 2026 年から 2003 年へ
-  python jv_timeseries.py 2025 2025 --since 20251113   # 指定日以降だけ
-出力: raw\\0B41\\<年>\\<key>.txt、raw\\0B42\\<年>\\<key>.txt。結果は logs\\timeseries_<年>.jsonl。
+実行例:
+  python jv_timeseries.py 2026 2003                  # 2026 年から 2003 年へ遡って取得
+  python jv_timeseries.py 2025 2025 --since 20251113 # 指定日以降のレースのみ取得
+出力先: raw\\0B41\\<年>\\<key>.txt、raw\\0B42\\<年>\\<key>.txt。取得ログ: logs\\timeseries_<年>.jsonl。
 """
 
 from __future__ import annotations
@@ -29,9 +29,9 @@ KUBUN_POS = 2  # データ区分（3 バイト目）。0: 削除、9: 中止
 def race_keys(year: int) -> list[str]:
     path = jc.RAW / "RACE" / f"{year}.txt"
     if not path.exists():
-        raise FileNotFoundError(f"{path} が無い。先に jv_setup.py RACE で取得する")
-    # セットアップの年ファイルに加え、差分更新（raw\\RACE\\update）と当日の速報（raw\\realtime\\0B15）の RA も見る。
-    # そうしないとセットアップ後に増えたレースが対象にならない
+        raise FileNotFoundError(f"{path} が見つかりません。先に jv_setup.py RACE を実行してください")
+    # セットアップ年ファイルに加え、日次差分（raw\\RACE\\update）および開催日速報（raw\\realtime\\0B15）の RA も走査する
+    # （セットアップ後に追加された最新レースを取りこぼさないため）
     files = [path, *sorted((jc.RAW / "RACE" / "update").glob("*.txt")),
              *sorted((jc.RAW / "realtime" / "0B15").glob(f"{year}*/*.txt"))]
     keys: set[str] = set()
@@ -66,14 +66,14 @@ def done_keys(year: int) -> set[tuple[str, str]]:
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("start", type=int, help="新しい方の年")
-    p.add_argument("end", type=int, help="古い方の年")
-    p.add_argument("--since", help="この日（YYYYMMDD）以降のレースだけ")
-    p.add_argument("--until", help="この日（YYYYMMDD）以前のレースだけ。既定は昨日")
+    p.add_argument("start", type=int, help="取得開始年（新しい方の年）")
+    p.add_argument("end", type=int, help="取得終了年（古い方の年）")
+    p.add_argument("--since", help="この日付（YYYYMMDD）以降のレースのみ取得")
+    p.add_argument("--until", help="この日付（YYYYMMDD）以前のレースのみ取得（既定: 前日）")
     p.add_argument("--specs", default="0B41,0B42")
-    p.add_argument("--stop-at", help="この時刻（HHMM）になったら途中で終える。開催日の速報記録と重ならないようにする。次回は続きから")
+    p.add_argument("--stop-at", help="指定時刻（HHMM）で途中終了する（開催日速報との競合回避用。次回は続きから再開）")
     p.add_argument("--stop-after-nodata", type=int, default=200,
-                   help="連続でこの件数だけ no_data が続いたら、その年を打ち切る")
+                   help="no_data がこの件数連続した場合に該当年の取得を打ち切る")
     a = p.parse_args()
 
     jc.setup_logging("timeseries")

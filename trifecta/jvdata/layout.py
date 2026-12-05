@@ -1,8 +1,8 @@
-"""JV-Data仕様書「フォーマット」シート（CSV）からレコードレイアウトを作る。
+"""JV-Data 仕様書「フォーマット」シート（CSV）から固定長レコードレイアウト定義を生成する。
 
-オフセットは手で書かず、すべてここで仕様書から読む。
-位置は 0 始まりのバイト位置に直す。行末の CR/LF（レコード区切）は取り込み時に落としてあるので、
-レコード長は仕様書の値から 2 を引いた長さになる。
+バイトオフセットをハードコードせず、すべて仕様書 CSV から動的に読み込む。
+位置は 0 始まりのバイトオフセットへ変換する。行末の CR/LF（レコード区切り）は読み込み時に除去するため、
+レコード長は仕様書記載値から 2 バイト差し引いた値となる。
 """
 
 from __future__ import annotations
@@ -20,15 +20,15 @@ _POS_RE = re.compile(r"^\(?\s*(\d+)\s*\)?$")
 
 
 def normalize(name: str) -> str:
-    """項目名から空白（全角を含む）と <> を除く。"""
+    """項目名から半角・全角空白および山括弧 <> を除去する。"""
     return re.sub(r"[\s　<>]", "", name)
 
 
 @dataclass(frozen=True)
 class Field:
-    """1 つの項目。繰返しがあれば offsets() が全要素の開始位置を返す。
+    """単一フィールド定義。繰り返し項目は offsets() で全要素の開始バイト位置を返す。
 
-    group 内の項目は、group の繰返し（outer）と項目自身の繰返し（inner）の 2 段を持てる。
+    グループ内項目は、グループ自身の繰り返し（outer）と項目内の繰り返し（inner）の 2 階層をサポートする。
     """
 
     name: str
@@ -59,11 +59,11 @@ class Layout:
     fields: dict[str, Field] = field(default_factory=dict)
 
     def __getitem__(self, key: str) -> Field:
-        """`項目名` か `グループ名.項目名`（いずれも normalize 後）で引く。"""
+        """`項目名` または `グループ名.項目名`（いずれも normalize 済み）でフィールド定義を取得する。"""
         try:
             return self.fields[key]
         except KeyError:
-            raise KeyError(f"{self.record_id}: 項目 {key!r} がない。候補: {list(self.fields)[:80]}") from None
+            raise KeyError(f"{self.record_id}: 項目 {key!r} が見つかりません。候補: {list(self.fields)[:80]}") from None
 
 
 def _int(s: str) -> int | None:
@@ -72,7 +72,7 @@ def _int(s: str) -> int | None:
 
 
 def parse_format_csv(text: str) -> dict[str, Layout]:
-    """フォーマット CSV の本文からレコード種別 ID → Layout を作る。"""
+    """フォーマット CSV 文字列をパースし、レコード種別 ID -> Layout の辞書を返す。"""
     layouts: dict[str, Layout] = {}
     cur: Layout | None = None
     group: tuple[str, int, int, int] | None = None  # (名前, 開始, 繰返, 1 回分のバイト数)
@@ -120,14 +120,14 @@ def load_layouts(path: Path | str = DEFAULT_SPEC) -> dict[str, Layout]:
 
 
 def check_layout(layout: Layout) -> list[str]:
-    """項目が重ならずレコード長に収まるかを調べ、問題の一覧を返す。"""
+    """全フィールドが重複なくレコード長ぴったりに収まるかを検証し、不整合一覧を返す。"""
     spans = sorted((o, o + f.length, k) for k, f in layout.fields.items() for o in f.offsets())
     problems = []
     end = 0
     for s, e, k in spans:
         if s < end:
-            problems.append(f"{k} が前の項目と重なる（{s} < {end}）")
+            problems.append(f"{k} が直前の項目と重複しています（{s} < {end}）")
         end = max(end, e)
     if end != layout.length:
-        problems.append(f"項目の終わり {end} がレコード長 {layout.length} と合わない")
+        problems.append(f"最終項目の終端位置 {end} がレコード長 {layout.length} と一致しません")
     return problems

@@ -1,17 +1,17 @@
-"""学習・評価の母集団（1 行 1 出走）。
+"""学習・評価対象となる母集団テーブルの生成（1 行 1 出走）。
 
-母集団の条件:
+母集団の抽出条件:
 
-1. race_universe（中止でないレース、異常区分 1〜3 の馬を除く）。
-2. 6 つのオッズ源（発走 60・30・10・5 分前、最後の中間、確定）すべてで全出走馬の単勝オッズがあるレース。
-3. features_v1 が全出走馬にあるレース。
-4. 勝ち馬（y=1）のいるレース。
+1. race_universe に含まれること（開催中止レース、および異常区分 1〜3 の非出走馬を除外）。
+2. 6 時点のオッズ（発走 60・30・10・5 分前、最終中間、確定）すべてにおいて全出走馬の単勝オッズが取得できていること。
+3. 全出走馬に features_v1 の特徴量が存在すること。
+4. 勝ち馬（y=1）が存在するレースであること。
 
-p_mkt は 10 分前の単勝オッズの power_fit。k は train の期間の結果だけで当てはめる。
-split は configs の期間（train・valid・test）と、それより後の holdout。
+p_mkt は発走 10 分前単勝オッズに対する power_fit 確率とし、指数 k は train 期間の結果のみから推定する。
+split には設定ファイルの期間（train、valid、test）と、それ以降の holdout を割り当てる。
 
-    build_population(uni, odds, feat_keys, split, holdout_from) -> (母集団, 情報)   # 純粋な関数
-    load_population(split, holdout_from) -> 母集団（キャッシュ derived/population.parquet と .json）
+    build_population(uni, odds, feat_keys, split, holdout_from) -> (母集団 DataFrame, 統計情報)   # 純粋関数
+    load_population(split, holdout_from) -> (母集団 DataFrame, 統計情報)                         # derived/population.parquet にキャッシュ
 """
 
 from __future__ import annotations
@@ -41,10 +41,11 @@ def _d(s: str):
 
 def build_population(uni: pl.DataFrame, odds: dict[str, pl.DataFrame], feat_keys: pl.DataFrame,
                      split: dict, holdout_from: str) -> tuple[pl.DataFrame, dict]:
-    """母集団（race_key, umaban, date, split, p_mkt, y）と情報（k、落としたレース数）を返す。
+    """母集団テーブル（race_key, umaban, date, split, p_mkt, y）とメタ情報（k、除外レース数など）を返す。
 
-    uni: race_universe の形（race_key, date, umaban, y）。odds: オッズ源 → (race_key, umaban, win_odds)。
-    feat_keys: features_v1 のある (race_key, umaban)。
+    uni: race_universe 形式（race_key, date, umaban, y）。
+    odds: オッズ時点名 -> (race_key, umaban, win_odds) の辞書。
+    feat_keys: features_v1 が存在する (race_key, umaban)。
     """
     assert _d(split["test"][1]) < _d(holdout_from), "holdout は test の後でなければならない"
     df = uni.filter(pl.col("date") >= _d(split["train"][0])).select("race_key", "date", "umaban", "y")
@@ -63,7 +64,7 @@ def build_population(uni: pl.DataFrame, odds: dict[str, pl.DataFrame], feat_keys
     bad = pl.concat([b["race_key"] for b in bad_by.values()]).unique()
     df = df.filter(~pl.col("race_key").is_in(bad.implode()))
     info["n_races_after_common_odds"] = df["race_key"].n_unique()
-    # k は train だけで当てはめる（特徴量の有無で絞る前）
+    # 指数 k は train 期間のみで推定する（特徴量欠損による絞り込み前）
     tr = df.filter(pl.col("split") == "train").select("race_key", f"odds_{DECISION}", "y").to_pandas()
     k = mo.fit_power_k(tr, odds=f"odds_{DECISION}")
     info["power_fit_k"] = k
@@ -102,7 +103,7 @@ def _odds(data_dir: Path, s: str) -> pl.DataFrame:
 
 def load_population(split: dict, holdout_from: str, data_dir: Path | None = None,
                     refresh: bool = False) -> tuple[pl.DataFrame, dict]:
-    """母集団と情報。元の表より新しいキャッシュがあればそれを読む（分割の設定が同じときだけ）。"""
+    """母集団テーブルとメタ情報を返す。元テーブルより新しいキャッシュが存在し、分割設定も一致する場合はキャッシュを読み込む。"""
     data_dir = Path(data_dir or paths.PROCESSED)
     out = data_dir / "derived" / f"{CACHE_NAME}.parquet"
     meta = out.with_suffix(".json")

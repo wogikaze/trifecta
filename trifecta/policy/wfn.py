@@ -1,16 +1,16 @@
-"""選ぶ馬（WFN）: 発走 10 分前の単勝オッズと残差モデルの補正 f、オッズなし予想の 2 つのフィルタ。
+"""買い目選定モジュール（WFN）。発走 10 分前単勝オッズ、残差モデルの補正スコア f、およびオッズ未使用 2 モデルのフィルタで馬を選定する。
 
-1 レースの判断（``decide_race``）:
+1 レースの判定フロー（``decide``）:
 
-1. 判断の時刻 = 発走 − 10 分（判断の時刻より前に記録した発走時刻の変更は反映する）。
-   使う単勝オッズは captured_at <= 判断の時刻 − latency の最後の記録（先読みをしない）。
-2. 見送り: オッズがない・古い（max_age_sec 超）・発表が判断の時刻より後・確率がない・
-   出走馬の集合とオッズのある馬の集合が違う・馬体重を近似で埋めた馬がいる・調教の表が古い。
-3. EV = exp(f) / (S · Z)、S = Σ 1/O、p_O = (1/O)/S、Z = Σ p_O · exp(f)。p = p_O · exp(f) / Z とすると EV = p · O。
-4. EV > ev_gt かつ log(p_nomkt) − log(p_O) > nomkt_gt かつ log(p_naive) − log(p_O) ≤ naive_le
-   （p_nomkt・p_naive はその馬の集合の中で足して 1）。
-5. 選ぶ段の切り: kelly_bankroll × kelly_lambda × (EV − 1)/(O − 1) を unit で切り捨てて unit 未満の馬は選ばない。
-   実際の賭け金は wfk が決め直す。
+1. 判断時刻 = 発走時刻 - 10 分（判断時刻より前に記録された発走時刻変更を反映する）。
+   参照する単勝オッズは captured_at <= 判断時刻 - latency のうち最新の記録に限定し、未来情報のリークを防ぐ。
+2. 見送り条件: オッズ未取得、オッズ鮮度切れ（max_age_sec 超）、発表時刻が判断時刻より後、予測確率欠損、
+   出走馬集合とオッズ対象馬集合の不一致、馬体重補完馬の存在、調教テーブルの鮮度切れ。
+3. 期待値計算: S = Σ(1 / O)、p_O = (1 / O) / S、Z = Σ(p_O * exp(f)) として、EV = exp(f) / (S * Z) = p * O。
+4. 選定条件: EV > ev_gt、かつ log(p_nomkt) - log(p_O) > nomkt_gt、かつ log(p_naive) - log(p_O) <= naive_le
+   （p_nomkt、p_naive は対象馬集合内で合計 1 に正規化する）。
+5. 最低賭け金による足切り: kelly_bankroll * kelly_lambda * (EV - 1) / (O - 1) を unit 単位に切り捨て、unit 未満の馬は除外する。
+   実際の投票額は後段の wfk モジュールで再計算する。
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ import polars as pl
 
 from trifecta.live import parse as P
 
-RTYPE = {v: k for k, v in P.ODDS_TABLES.items()}  # 表の名前 → レコード種別
+RTYPE = {v: k for k, v in P.ODDS_TABLES.items()}  # テーブル名 -> レコード種別
 POLICY_ID = "WFN"
 
 
@@ -48,11 +48,11 @@ class WFNSpec:
                    max_training_gap_days=int(d["max_training_gap_days"]))
 
 
-# --- 時刻と、その時刻に見えていた記録 ---------------------------------------------
+# --- 判定時刻と時点スナップショット取得 ---------------------------------------------
 
 def decision_times(schedule: pl.DataFrame, post_changes: pl.DataFrame | None, offset_min: int,
                    latency_sec: float = 0.0) -> pl.DataFrame:
-    """レースごとの発走時刻（その時点で知っていた値）、判断の時刻、オッズを使える最後の時刻（cutoff）。"""
+    """レースごとの発走時刻（判定時点で判明している値）、判断時刻、オッズ参照締切時刻（cutoff）を算出する。"""
     ch: dict[str, list[tuple[datetime, datetime]]] = {}
     if post_changes is not None and post_changes.height:
         for r in post_changes.filter(pl.col("post_at_new").is_not_null()).sort("captured_at").iter_rows(named=True):
@@ -62,7 +62,7 @@ def decision_times(schedule: pl.DataFrame, post_changes: pl.DataFrame | None, of
     for r in schedule.iter_rows(named=True):
         post = r["post_at"]
         for cap, new in ch.get(r["race_key"], []):
-            if cap <= post - off:      # 判断の時刻より前に知っていた変更だけ
+            if cap <= post - off:      # 判断時刻より前に把握できた変更のみ反映
                 post = new
         rows.append((r["race_key"], post, post - off, post - off - timedelta(seconds=latency_sec)))
     return pl.DataFrame(rows, schema={"race_key": pl.String, "post_at": pl.Datetime("us"),
@@ -70,7 +70,7 @@ def decision_times(schedule: pl.DataFrame, post_changes: pl.DataFrame | None, of
 
 
 def pick_versions(captures: pl.DataFrame, rtype: str, cutoff: pl.DataFrame) -> pl.DataFrame:
-    """レースごとに、captured_at <= cutoff の最後の記録（race_key, version, captured_at, announced_at, data_kubun）。"""
+    """レースごとに captured_at <= cutoff の最新記録（race_key, version, captured_at, announced_at, data_kubun）を取得する。"""
     c = (captures.filter(pl.col("rtype") == rtype).join(cutoff.select("race_key", "cutoff"), on="race_key")
          .filter(pl.col("captured_at") <= pl.col("cutoff")).sort("race_key", "captured_at")
          .unique("race_key", keep="last", maintain_order=True))
@@ -78,7 +78,7 @@ def pick_versions(captures: pl.DataFrame, rtype: str, cutoff: pl.DataFrame) -> p
 
 
 def odds_asof(tables: dict[str, pl.DataFrame], name: str, cutoff: pl.DataFrame) -> pl.DataFrame:
-    """表 name（win_place など）の、cutoff の時点で見えていたオッズ。captured_at・announced_at を付ける。"""
+    """テーブル name（win_place など）から cutoff 時点で参照可能だった最新オッズを取り出し、captured_at と announced_at を付与する。"""
     v = pick_versions(tables["captures"], RTYPE[name], cutoff)
     if name not in tables or v.height == 0:
         return pl.DataFrame()
@@ -103,10 +103,10 @@ def _age(a: datetime | None, b: datetime | None) -> float | None:
     return None if a is None or b is None else (a - b).total_seconds()
 
 
-# --- 式 -----------------------------------------------------------------------------
+# --- 期待値・選定計算 ---------------------------------------------------------------
 
 def residual_ev(odds: np.ndarray, f: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(EV, p, p_O)。EV = exp(f) / (S · Z)、S = Σ 1/O、p_O = (1/O) / S、Z = Σ p_O · exp(f)、p = p_O · exp(f) / Z。"""
+    """(EV, p, p_O) を算出する。S = Σ(1 / O)、p_O = (1 / O) / S、Z = Σ(p_O * exp(f))、p = p_O * exp(f) / Z、EV = exp(f) / (S * Z)。"""
     inv = 1.0 / np.asarray(odds, float)
     s = inv.sum()
     p_o = inv / s
@@ -117,7 +117,7 @@ def residual_ev(odds: np.ndarray, f: np.ndarray) -> tuple[np.ndarray, np.ndarray
 
 def marketless_keep(p_nomkt: np.ndarray, p_naive: np.ndarray, p_o: np.ndarray, nomkt_gt: float, naive_le: float
                     ) -> np.ndarray:
-    """オッズなし予想のフィルタ。p_nomkt・p_naive はその馬の集合の中で足して 1 に直してから p_O と比べる。"""
+    """オッズ未使用モデルによるフィルタ判定。p_nomkt と p_naive は対象馬集合内で合計 1 に正規化してから p_O と比較する。"""
     probs = np.column_stack([p_nomkt, p_naive]).astype(float)
     delta = np.log(probs / probs.sum(axis=0)) - np.log(np.asarray(p_o, float)[:, None])
     return (delta[:, 0] > nomkt_gt) & (delta[:, 1] <= naive_le)
@@ -125,16 +125,16 @@ def marketless_keep(p_nomkt: np.ndarray, p_naive: np.ndarray, p_o: np.ndarray, n
 
 def kelly_stakes(ev: np.ndarray, odds: np.ndarray, bankroll: float, lam: float, unit: float
                  ) -> tuple[np.ndarray, np.ndarray]:
-    """(ケリーの比 w, 賭け金)。w = (EV − 1)/(O − 1)、賭け金 = floor(bankroll × λ × w / unit) × unit。"""
+    """(ケリー比率 w, 基準賭け金) を返す。w = (EV - 1) / (O - 1)、賭け金 = floor(bankroll * λ * w / unit) * unit。"""
     w = (np.asarray(ev, float) - 1.0) / (np.asarray(odds, float) - 1.0)
     return w, np.floor(bankroll * lam * w / unit) * unit
 
 
 def select(odds: np.ndarray, f: np.ndarray, p_nomkt: np.ndarray, p_naive: np.ndarray, sp: WFNSpec,
            unit_cut: bool = True) -> dict:
-    """1 レースの選び（馬の並びは同じ）。返り値: ev, p, p_o, sel（選んだ馬の bool）, kelly_frac, stake_wfn。
+    """1 レース分の買い目選定を行う（馬の並び順は入力を保持）。返り値キー: ev, p, p_o, sel（選定フラグ）, kelly_frac, stake_wfn。
 
-    unit_cut=False は選ぶ段の切り（unit 未満）をかけない（mu_adj を作るときだけ）。
+    unit_cut=False を指定すると unit 未満の足切りを省略する（mu_adj のキャリブレーション専用）。
     """
     ev, p, p_o = residual_ev(odds, f)
     sel = (ev > sp.ev_gt) & marketless_keep(p_nomkt, p_naive, p_o, sp.nomkt_gt, sp.naive_le)
@@ -147,7 +147,7 @@ def select(odds: np.ndarray, f: np.ndarray, p_nomkt: np.ndarray, p_naive: np.nda
 
 
 def skip_reason(pr: pl.DataFrame, sp: WFNSpec) -> str | None:
-    """確率がない・有限でない馬がいれば no_probs。馬体重を近似で埋めた馬・古い調教の表なら見送る。"""
+    """予測確率の欠損・非有限値、馬体重補完馬の存在、調教テーブルの鮮度切れをチェックし、該当すれば見送り理由コードを返す。"""
     for c in ("f", "p_nomkt", "p_naive"):
         if c not in pr.columns or pr[c].null_count() > 0 or not np.isfinite(pr[c].to_numpy().astype(float)).all():
             return "no_probs"
@@ -164,10 +164,10 @@ def skip_reason(pr: pl.DataFrame, sp: WFNSpec) -> str | None:
 
 def decide(tables: dict[str, pl.DataFrame], preds: pl.DataFrame | None, sp: WFNSpec, *, latency_sec: float,
            max_age_sec: float, mode: str = "live", meta: dict | None = None) -> dict[str, pl.DataFrame]:
-    """判断。返り値は {"decisions": レースごとの記録, "bets": 選んだ馬}。
+    """レース単位の買い目判定を実行する。返り値は {"decisions": レースごとの判定結果, "bets": 選定された買い目}。
 
-    tables: captures・win_place・schedule[・post_changes]（parse の表）。
-    preds: race_key, umaban, f, p_nomkt, p_naive[, p_mkt, hw_imputed, training_last_date]。
+    tables: parse モジュールで構築した captures、win_place、schedule（および任意の post_changes）。
+    preds: race_key, umaban, f, p_nomkt, p_naive（および任意の p_mkt, hw_imputed, training_last_date）。
     """
     meta = meta or {}
     N = sp.offset_min

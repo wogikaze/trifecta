@@ -1,5 +1,5 @@
-﻿# 通常データ（option 1）の差分を取る。月曜 14:00 頃に確定成績、木曜 20:00 頃に出走馬名表とマスタの差分が出る
-$root = if ($env:JV_ROOT) { $env:JV_ROOT } else { 'C:\trifecta\jra-van' }   # 取得の置き場所（環境変数 JV_ROOT で変える）
+﻿# 通常データ（option 1）の日次差分を取得する。月曜 14:00 頃に確定成績、木曜 20:00 頃に出走馬名表とマスタ差分が配信される
+$root = if ($env:JV_ROOT) { $env:JV_ROOT } else { 'C:\trifecta\jra-van' }   # データ保存先ルート（環境変数 JV_ROOT で変更可能）
 $env:PYTHONIOENCODING = 'utf-8'
 Set-Location "$root\scripts"
 $m = New-Object System.Threading.Mutex($false, 'Global\trifecta-jv')

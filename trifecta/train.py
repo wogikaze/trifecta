@@ -1,12 +1,12 @@
-"""単勝基本モデルの 3 つのモデルを学習して models/<name>/ に書く。
+"""単勝基本モデルを構成する 3 種類のモデルを学習し、models/<name>/ へ保存する。
 
-    frame     学習の表（母集団 + 特徴量 + pace_v1 + 確定の単勝の市場 p_fin）を derived/frame_<name>.parquet に書く
-    residual  残差モデル（確定の市場をオフセットにした LightGBM、seed ごと）→ residual_seed<seed>.txt
-    nomkt     オッズなしのモデル（一様のオフセット、seed ごと）→ nomkt_seed<seed>.txt
-    naive     単純なオッズなしのモデル（8 列の 2 値分類）→ naive.txt・naive_features.json
-    meta      meta.json（power_fit_k・特徴量の一覧・学習の情報）
+    frame     学習用テーブル（母集団 + 全特徴量 + pace_v1 + 確定単勝市場確率 p_fin）を derived/frame_<name>.parquet に出力
+    residual  残差モデル（確定市場確率をオフセットにした LightGBM、seed 別）-> residual_seed<seed>.txt
+    nomkt     オッズ未使用モデル（一様オフセット、seed 別）-> nomkt_seed<seed>.txt
+    naive     単純なオッズ未使用モデル（8 特徴量の 2 値分類）-> naive.txt、naive_features.json
+    meta      メタ情報ファイル meta.json（power_fit_k、特徴量一覧、学習条件）
 
-済んだ seed は飛ばす（--force で作り直す）。holdout（holdout_from 以降）の行は学習にも early stopping にも使わない。
+学習済みの seed はスキップする（--force で再学習）。holdout 期間（holdout_from 以降）の行は学習にも early stopping にも使用しない。
 """
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def frame_path(cfg: dict) -> Path:
 
 
 def build_frame(cfg: dict) -> pd.DataFrame:
-    """学習の表を作って書く。確定の単勝オッズ（p_fin）は学習のオフセットにだけ使い、特徴量にしない。"""
+    """学習用テーブルを構築して保存する。確定単勝オッズ由来の p_fin は学習時オフセット専用であり、特徴量には含めない。"""
     pace = FPC.load_pace(FPC.PaceConfig.from_dict(cfg["pace"]))
     pdf = FR.load_frame(cfg["split"], cfg["holdout_from"], extra=[pace])
     o = (pl.read_parquet(paths.PROCESSED / "odds_final.parquet", columns=["race_key", "umaban", "win_odds", "win_status"])
@@ -73,14 +73,14 @@ def load_frame(cfg: dict) -> pd.DataFrame:
 
 
 def _with_es_years(pdf: pd.DataFrame, years: list[int]) -> pd.DataFrame:
-    """valid のうち early stopping に使わない年の行を別の split にする（学習にも early stopping にも入らない）。"""
+    """valid 期間のうち early stopping 対象外の年を別 split へ退避する（学習にも early stopping にも使用しない）。"""
     out = pdf.copy()
     out.loc[(out["split"] == "valid") & ~out["date"].dt.year.isin(set(years)), "split"] = "valid_unused"
     return out
 
 
 def train_offset_model(cfg: dict, which: str, force: bool = False, pdf: pd.DataFrame | None = None) -> list[dict]:
-    """residual か nomkt を seed ごとに学習して書く。"""
+    """residual または nomkt モデルを seed ごとに学習して保存する。"""
     mc = cfg["models"][which]
     out = C.model_dir(cfg)
     out.mkdir(parents=True, exist_ok=True)
@@ -108,7 +108,7 @@ def train_offset_model(cfg: dict, which: str, force: bool = False, pdf: pd.DataF
 
 
 def fit_naive(cfg: dict, pred_year: int) -> tuple[lgb.Booster, dict]:
-    """features_v1 の 8 列の 2 値分類（勝ち）。pred_year − train_window 〜 pred_year − 1 の全出走馬で学ぶ。"""
+    """features_v1 の 8 特徴量による勝敗 2 値分類モデルを学習する。対象は pred_year - train_window 〜 pred_year - 1 の全出走馬。"""
     mc = cfg["models"]["naive"]
     y1, w = int(pred_year), int(mc["train_window"])
     path = paths.PROCESSED / "derived" / f"{F.FEATURES_VERSION}.parquet"
@@ -125,7 +125,7 @@ def fit_naive(cfg: dict, pred_year: int) -> tuple[lgb.Booster, dict]:
 
 
 def train_naive(cfg: dict, force: bool = False) -> dict | None:
-    """naive を学習して書く（pred_year は configs の値）。"""
+    """naive モデルを学習して保存する（pred_year は設定ファイルの値を使用）。"""
     mc = cfg["models"]["naive"]
     out = C.model_dir(cfg)
     out.mkdir(parents=True, exist_ok=True)
@@ -142,7 +142,7 @@ def train_naive(cfg: dict, force: bool = False) -> dict | None:
 
 
 def write_meta(cfg: dict) -> dict:
-    """live が読む情報。power_fit_k は母集団の train で当てはめた値（ctx・p_mkt に使う）。"""
+    """当日推論で参照する meta.json を出力する。power_fit_k は母集団の train 期間で推定した値（ctx および p_mkt 計算に使用）。"""
     _, pinfo = POP.load_population(cfg["split"], cfg["holdout_from"])
     out = C.model_dir(cfg)
     races = pl.read_parquet(paths.PROCESSED / "races.parquet", columns=["date"])

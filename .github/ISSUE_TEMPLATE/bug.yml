@@ -1,12 +1,12 @@
-name: 不具合
-description: 動かない、結果がおかしい
+name: 不具合報告
+description: 動作不良や想定外の結果を報告する
 title: "bug: "
 labels: ["bug"]
 body:
   - type: textarea
     id: what
     attributes:
-      label: 何が起きたか
-      description: コマンド・出力・期待した結果。認証情報や webhook の URL は貼らない
+      label: 発生事象と再現手順
+      description: 実行したコマンド、出力内容、期待していた動作を記載してください。認証情報や Webhook URL は貼り付けないでください。
     validations:
       required: true

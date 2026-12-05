@@ -1,7 +1,7 @@
-"""レコード種別ごとの変換（Batch → polars DataFrame）と、版の重複除去。
+"""JV-Data レコード種別ごとのテーブル変換（Batch -> Polars DataFrame）および版統合。
 
-列名は英語の snake_case。仕様書の項目名との対応は docs/data/processed.md に書く。
-単位の換算（0.1 倍など）はここで済ませる。数字として読めない値はすべて null。
+出力列名は英語 snake_case に統一し、スケール換算（0.1 倍など）もこのモジュールで完了させる。
+数値として解釈できない値はすべて null とする。
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from .parse import Batch
 
 JRA_VENUES = {f"{i:02d}" for i in range(1, 11)}
 
-# 版の新しさ。同じ作成日なら値が大きい方を採る。0（削除）は同日なら最優先。
+# データ区分ごとの優先順位。同一作成日のレコードが競合した場合は値が大きい方を採用し、削除（0）を最優先とする
 KUBUN_RANK = {
     "RA": {**{str(i): i for i in range(1, 8)}, "9": 8, "0": 9},
     "SE": {**{str(i): i for i in range(1, 8)}, "9": 8, "0": 9},
@@ -42,7 +42,7 @@ def _date(b: Batch, name: str, i: int = 0) -> pl.Series:
 
 
 def race_key(b: Batch) -> np.ndarray:
-    """開催年〜レース番号の 16 桁（年月日場回日R）。仕様書上この 6 項目は連続している。"""
+    """開催年〜レース番号の 16 桁キー（年月日場回日R）を抽出する。仕様上これら 6 項目は連続配置されている。"""
     f0, f1 = b.layout["開催年"], b.layout["レース番号"]
     assert f1.start + f1.length - f0.start == 16
     a = np.ascontiguousarray(b.mat[:, f0.start : f0.start + 16])
@@ -65,7 +65,7 @@ def jra_rows(b: Batch) -> np.ndarray:
 
 
 def latest(df: pl.DataFrame, keys: list[str]) -> pl.DataFrame:
-    """キーごとに最新の版を 1 行残す（作成日 → データ区分の順位 → 読んだ順）。最新が削除なら消す。"""
+    """主キーごとに最新の版 1 行のみを残す（作成日 -> データ区分優先度 -> 読み込み順）。最新版が削除（0）の場合は除外する。"""
     df = df.sort(["created_date", "_rank", "_order"], nulls_last=False, maintain_order=True)
     df = df.unique(subset=keys, keep="last", maintain_order=True)
     return df.filter(pl.col("data_kubun") != "0").drop(["_rank", "_order"])
@@ -150,16 +150,16 @@ def parse_ra(b: Batch, order: np.ndarray) -> pl.DataFrame:
 
 
 def _race_time(b: Batch, name: str) -> np.ndarray:
-    """走破タイム 'mss.s'（4 桁、例 1234 = 1分23秒4）を秒に。0 は欠損。"""
+    """走破タイム 'mss.s'（4 桁、例: 1234 = 1 分 23 秒 4）を秒単位の浮動小数へ変換する。0 は欠損扱い。"""
     v = b.num(name)
     sec = np.floor(v / 1000) * 60 + (v % 1000) / 10
     return np.where(v > 0, sec, np.nan)
 
 
 def body_weight(hw: np.ndarray, sign: np.ndarray, diff: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """馬体重・増減符号・増減差（SE と速報の WH で同じ規則）を (kg, 符号つきの増減) に。
+    """馬体重、増減符号、増減差（蓄積系 SE と速報 WH で共通仕様）を (kg, 符号付き増減) へ変換する。
 
-    馬体重は 002〜998 kg だけが有効（999 = 計量不能、000 = 出走取消は欠損）。増減差は 999（計量不能）と空白（初出走・取消）が欠損。
+    馬体重は 002〜998 kg のみ有効（999=計量不能、000=出走取消は欠損）。増減差は 999 および空白（初出走・取消）を欠損とする。
     """
     hw = np.where((hw >= 2) & (hw <= 998), hw, np.nan)
     diff = np.where(diff >= 999, np.nan, np.where(sign == "-", -diff, diff))
@@ -235,7 +235,7 @@ BET_TYPES = [  # (仕様書のグループ名, 組番の項目名, bet_type, 不
 
 
 def parse_hr(b: Batch, order: np.ndarray) -> pl.DataFrame:
-    """払戻を長い形式に。行は (race_key, bet_type, 組番) ごと。"""
+    """払戻情報を (race_key, bet_type, combination) 単位の縦持ちテーブルへ変換する。"""
     key = race_key(b)
     mask = b.num("返還馬番情報(馬番01～28)", None)
     refund_horses = [np.flatnonzero(row == 1).astype(int).tolist() for row in mask]
@@ -286,7 +286,7 @@ def _odds(b: Batch, name: str) -> tuple[np.ndarray, np.ndarray]:
 
 
 def parse_o1(b: Batch, order: np.ndarray, race_year: np.ndarray | None = None) -> pl.DataFrame:
-    """単勝・複勝オッズを (レコード, 馬番) の長い形式に。登録のない枠（馬番が空白）は落とす。"""
+    """単勝・複勝オッズを (レコード, 馬番) 単位の縦持ちテーブルへ変換する。未登録枠（馬番空白）は除外する。"""
     n = len(b)
     key = race_key(b)
     win_umaban = b.num("単勝オッズ.馬番", None)
@@ -335,10 +335,10 @@ def parse_o1(b: Batch, order: np.ndarray, race_year: np.ndarray | None = None) -
 
 
 def announced_at(df: pl.DataFrame) -> pl.DataFrame:
-    """発表月日時分（mmddhhmm）に年を補って announced_at を作る。
+    """発表月日時分（mmddhhmm）に年を補完して announced_at を生成する。
 
-    年はレースの年。ただし月がレースの月より 6 か月以上あとなら前年（1 月のレースを 12 月に発売）、
-    6 か月以上前なら翌年（12 月末のレースの確定を 1 月に発表）とする。
+    基本はレース開催年を用いる。発表月がレース月より 6 か月超後ろなら前年（1 月開催の 12 月前日発売）、
+    6 か月超前なら翌年（12 月末開催の 1 月確定発表）とみなす。
     """
     ry = pl.col("race_key").str.slice(0, 4).cast(pl.Int32)
     rm = pl.col("race_key").str.slice(4, 2).cast(pl.Int32)
@@ -352,7 +352,7 @@ def announced_at(df: pl.DataFrame) -> pl.DataFrame:
 
 # ---------------------------------------------------------------- O2〜O6 オッズ（馬連・ワイド・馬単・3連複・3連単）
 
-# レコード種別 → (bet_type, 仕様書の券種名, 組番の馬の数)。bet_type は payouts と同じ名前
+# レコード種別 -> (bet_type, 仕様書の券種名, 組番の頭数)。bet_type は payouts テーブルと共通
 EXOTIC = {
     "O2": ("quinella", "馬連", 2),
     "O3": ("wide", "ワイド", 2),
@@ -364,9 +364,9 @@ _STATUS_NAMES = ["ok", "no_vote", "cancel_pre", "cancel_post"]
 
 
 def _status_codes(b: Batch, name: str) -> np.ndarray:
-    """オッズの特殊値を (n, k) の整数（_STATUS_NAMES の位置）にする。
+    """オッズ欄の特殊値を _STATUS_NAMES に対応する整数コード (n, k) へ変換する。
 
-    桁数は券種で違う（馬連 6 桁、ワイド 5 桁、3連単 7 桁）ので、全桁が `0` / `-` / `*` かで判定する。
+    桁数が券種ごとに異なる（馬連 6 桁、ワイド 5 桁、3連単 7 桁）ため、全桁が `0`、`-`、`*` のいずれかで埋まっているかで判定する。
     """
     a = b._cols(b.layout[name], None)  # (n, k, 桁数)
     code = np.zeros(a.shape[:2], dtype=np.uint8)
@@ -381,10 +381,10 @@ def _status_series(name: str, code: np.ndarray) -> pl.Series:
 
 
 def parse_exotic(b: Batch, rtype: str, order: np.ndarray) -> pl.DataFrame:
-    """O2〜O6 を (レコード, 組番) の長い形式に。組番が空白（登録なし）の枠は落とす。
+    """O2〜O6 を (レコード, 組番) 単位の縦持ちテーブルへ変換する。未登録枠（組番空白）は除外する。
 
-    a・b・c は組番の馬番（馬単・3連単は着順の順、馬連・ワイド・3連複は小さい順）。
-    ok 以外の組番はオッズと人気順を null にする。ワイドの特殊値は最低オッズで判定する。
+    a、b、c は組番の馬番（馬単・3連単は着順、馬連・ワイド・3連複は馬番昇順）。
+    status が ok 以外の組番はオッズと人気順を null とする。ワイドの特殊値判定には最低オッズを用いる。
     """
     bet, name, m = EXOTIC[rtype]
     g = f"{name}オッズ"
@@ -495,7 +495,7 @@ def _training(b: Batch, order: np.ndarray, fields: dict[str, str], extra: dict) 
     }
     for col, name in fields.items():
         v = b.num(name, 0, 0.1)
-        # 0 は測定不良。9999 / 999 は上限超え（WC のみ）で、欠損として扱う
+        # 0 は測定不良、9999 / 999 は上限超過（WC のみ）のため欠損扱いとする
         top = 999.9 if col.startswith("total") else 99.9
         cols[col] = _ser(col, np.where((v > 0) & (v < top), v, np.nan), pl.Float64)
     return pl.DataFrame({**cols, **header(b, "HC", order)})

@@ -1,7 +1,7 @@
-"""テスト用の偽 JV-Link。JVOpen・JVStatus・JVRead・JVRTOpen・JVClose などの戻り値を真似る。
+"""動作確認用のダミー JV-Link 実装。JVOpen、JVStatus、JVRead、JVRTOpen、JVClose などの戻り値を模擬する。
 
-本物の JV-Link をインストールする前に、取得スクリプトの流れ（再試行、マニフェスト、出力）を確かめるために使う。
-レコードは合成したもので、実際のデータは含まない。
+実環境の JV-Link をインストールする前に、取得スクリプトの一連のフロー（リトライ、マニフェスト記録、ファイル出力）を検証する用途で使う。
+出力されるレコードはすべて合成データであり、JRA-VAN の実データは含まない。
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def _wh(key: str, hhmm: str, weights: list[tuple[int, int, str]]) -> str:
 
 class FakeJVLink:
     def __init__(self, post_times: list | None = None) -> None:
-        """post_times: 0B15 が返すレースの発走時刻（datetime の列）。None なら今から 10 分後・90 分後の 2 レース。"""
+        """post_times: 0B15 が返すレース発走時刻のリスト。None の場合は現在時刻から 10 分後・90 分後の 2 レースを生成する。"""
         self._queue: list[object] = []
         self._fail_once = os.environ.get("JV_FAKE_FAIL_ONCE") == "1"
         self._post_times = post_times

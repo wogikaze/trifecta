@@ -1,6 +1,7 @@
-# processed の作り直し（Windows 側の差分取得 18:05 のあと）。当日の判断の最中には動かさない。
+# 前処理済みデータ（processed）を更新するサービス（Windows 側 18:05 の差分取得完了後に実行）。
+# 当日推論の実行中には動かさないこと。
 [Unit]
-Description=trifecta: JRA-VAN の processed を作り直す
+Description=trifecta: JRA-VAN の前処理済みデータ（processed）を更新
 [Service]
 Type=oneshot
 Environment=TRIFECTA_PROCESSED=%h/trifecta-data/processed/jra-van

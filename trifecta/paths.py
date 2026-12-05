@@ -1,9 +1,9 @@
-"""データ・モデル・台帳の置き場所。環境変数で変える（既定はリポジトリの data/ と models/）。
+"""データ、学習済みモデル、台帳などの保存先パス定義。環境変数で上書き可能（既定はリポジトリ直下の data/ および models/）。
 
-- TRIFECTA_PROCESSED: JRA-VAN の parquet（build_dataset が作る）。派生の表は <PROCESSED>/derived/ に書く。
-- TRIFECTA_RAW: JV-Link が書いた生データ（Windows 側の取得の出力）。
-- TRIFECTA_MODELS: 学習したモデル（models/<モデル名>/）。
-- TRIFECTA_STATE: 当日の判断の台帳・投票の台帳・作業用のディレクトリ。
+- TRIFECTA_PROCESSED: build_dataset で生成する JRA-VAN の Parquet ディレクトリ。派生テーブルは <PROCESSED>/derived/ に保存する。
+- TRIFECTA_RAW: Windows 側で JV-Link から取得した生データのディレクトリ。
+- TRIFECTA_MODELS: 学習済みモデルの保存先（models/<モデル名>/）。
+- TRIFECTA_STATE: 当日推論の判定台帳、投票台帳、作業用ディレクトリの保存先。
 """
 from __future__ import annotations
 

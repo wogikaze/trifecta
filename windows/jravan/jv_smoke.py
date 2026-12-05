@@ -1,10 +1,10 @@
-"""JV-Link をインストールした直後の動作確認（Day 0）。
+"""JV-Link 導入直後の疎通・動作確認スクリプト（Day 0 チェック）。
 
-1. JVInit → 保存パスと保存フラグを設定する（JVSetSavePath / JVSetSaveFlag）
-2. 直近 7 日の RACE を option 1 で開き、レコード種別ごとの件数を数える
-3. 直近の JRA のレース 1 つについて 0B41・0B42 を JVRTOpen し、発表月日時分の一覧（オッズの刻み）を出す
+1. JVInit 実行後、保存先パスと保存フラグを設定する（JVSetSavePath / JVSetSaveFlag）
+2. 直近 7 日間の RACE を option 1 で取得し、レコード種別ごとの件数を集計する
+3. 直近の JRA レース 1 件に対して 0B41・0B42 を JVRTOpen し、発表月日時分の一覧（オッズ更新間隔）を確認する
 
-結果は logs\\smoke_<日時>.json に保存する。
+実行結果は logs\\smoke_<日時>.json へ保存する。
 """
 
 from __future__ import annotations

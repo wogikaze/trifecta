@@ -1,25 +1,26 @@
-"""単勝確率モデルの評価。データソースに依存しない。
+"""単勝確率モデルの評価ユーティリティ。データソースに依存しない汎用実装。
 
-入力は 1 行 1 頭の long DataFrame。列名は引数で変えられる（既定: ``race_id``, ``date``, ``y``）。
-``y`` は 1 = 1 着、0 = それ以外。同着（1 レースに y=1 が複数）は的中を等分した目標
-t_i = y_i / Σy を使う（対数損失・Brier・較正）。賭けの払戻しだけは y をそのまま使う。
-確率列はレース内で和 1 を仮定する（``renormalize`` で揃える）。確率が NaN の行は除く。
+入力は 1 行 1 頭の縦持ち DataFrame（既定の列名は ``race_id``、``date``、``y``。引数で変更可能）。
+``y`` は 1 = 1 着、0 = その他とする。同着（1 レースに y=1 が複数頭）の場合は、的中を等分した目標値
+t_i = y_i / Σy を用いる（対数損失、Brier スコア、較正評価）。ただし賭けシミュレーションの払戻計算には y をそのまま用いる。
+確率列はレース内合計が 1 であることを前提とし、必要に応じて ``renormalize`` で正規化する。確率が NaN の行は除外する。
 
 主な API:
 
     renormalize(df, p, race="race_id") -> Series
-    race_scores(df, p, y="y", race="race_id") -> DataFrame       # レースごとの logloss, brier, top1
+    race_scores(df, p, y="y", race="race_id") -> DataFrame       # レース単位の logloss, brier, top1
     summary(df, p, ...) -> dict                                   # logloss（主指標）, brier, top1, ece, n_races
     calibration_table(df, p, bins=10, strategy="quantile") -> DataFrame
     delta_logloss(df, p_model, p_ref, cluster="race_id", n_boot=2000, seed=0) -> dict
     fit_benter(df, cols, ...) -> dict ; benter_predict(df, coef, cols) -> Series
-    benter_two_stage(train, test, model, market, ...) -> dict     # α, β と結合 vs 市場の ΔlogLoss
+    benter_two_stage(train, test, model, market, ...) -> dict     # α, β の推定と結合モデル vs 市場の ΔlogLoss
     shuffle_within_race(df, p, rng) -> Series ; placebo(df, make_p, p_ref, n_rep) -> DataFrame
     simulate_bets(df, p, decision_odds=..., payout_odds=..., threshold=1.0) -> dict
     time_split(dates, train_end, valid_end=None, test_end=None) -> Series
 
-ΔlogLoss は「モデル − 参照」。負ならモデルが良い。CI はクラスタ（既定はレース、
-同日のレースの相関を見るなら ``cluster="date"``）のブートストラップのパーセンタイル区間。
+ΔlogLoss は「モデル - 参照モデル」で定義し、負値であればモデルの方が優れている。
+信頼区間（CI）はクラスタ単位（既定はレース単位、同日レース間の相関を考慮する場合は ``cluster="date"``）の
+ブートストラップ・パーセンタイル区間とする。
 """
 
 from __future__ import annotations
@@ -36,12 +37,12 @@ EPS = 1e-15  # log(0) を避ける下限
 # --- 共通 -----------------------------------------------------------------
 
 def renormalize(df: pd.DataFrame, p: str, race: str = "race_id") -> pd.Series:
-    """レース内で和 1 に正規化する（NaN は除いて正規化、NaN のまま残す）。"""
+    """レース内で確率の和が 1 になるよう正規化する（NaN 行は除いて計算し、出力上は NaN のまま残す）。"""
     return df[p] / df.groupby(race)[p].transform("sum")
 
 
 def _clean(df, cols, y, race):
-    """確率が NaN の行を除く。勝ち馬の確率が NaN なら評価できないので例外。"""
+    """確率が NaN の行を除外する。勝ち馬の確率が NaN の場合は評価不能なため ValueError を送出する。"""
     d = df.dropna(subset=list(cols))
     lost = df.index.difference(d.index)
     if len(lost) and (df.loc[lost, y] > 0).any():
@@ -112,10 +113,10 @@ def summary(df: pd.DataFrame, p: str, y: str = "y", race: str = "race_id", bins:
 def delta_logloss(df: pd.DataFrame, p_model: str, p_ref: str, y: str = "y", race: str = "race_id",
                   cluster: str | None = None, n_boot: int = 2000, seed: int = 0,
                   level: float = 0.95) -> dict:
-    """同じレースでの ΔlogLoss = logloss(model) − logloss(ref)。負ならモデルが良い。
+    """同一レース集合における ΔlogLoss = logloss(model) - logloss(ref) を算出する（負ならモデルが優位）。
 
-    cluster: ブートストラップの単位の列（None ならレース）。p_value はブートストラップ SE による
-    正規近似の両側検定（H0: Δ=0）。
+    cluster: ブートストラップの再抽出単位となる列名（None の場合はレース単位）。
+    p_value はブートストラップ標準誤差を用いた正規近似による両側検定（帰無仮説 H0: Δ=0）。
     """
     d = _clean(df, [p_model, p_ref], y, race)
     a, b = race_scores(d, p_model, y, race), race_scores(d, p_ref, y, race)
@@ -150,9 +151,9 @@ def _clogit_probs(X, beta, gid, n):
 
 
 def fit_benter(df: pd.DataFrame, cols: Sequence[str], y: str = "y", race: str = "race_id") -> dict:
-    """p_i ∝ exp(Σ_j β_j·log p_ij) をレース単位の最尤で当てはめる。
+    """p_i ∝ exp(Σ_j β_j * log p_ij) をレース単位の条件付き最尤推定でフィットする。
 
-    返り値: coef（cols 順）、se（解析的ヘッセ行列の逆から、レース独立を仮定）、train_logloss。
+    返り値: coef（cols 順）、se（解析的ヘッセ行列の逆行列から算出。レース独立を仮定）、train_logloss。
     """
     d = _clean(df, cols, y, race)
     X, t, gid, n = _clogit_parts(d, cols, race)
@@ -174,7 +175,7 @@ def fit_benter(df: pd.DataFrame, cols: Sequence[str], y: str = "y", race: str = 
 
 
 def benter_predict(df: pd.DataFrame, coef: dict, race: str = "race_id") -> pd.Series:
-    """fit_benter の coef で結合確率を出す（確率が NaN の行は NaN）。"""
+    """fit_benter で推定した係数 coef を用いて結合確率を算出する（入力確率が NaN の行は NaN）。"""
     cols = list(coef)
     d = df.dropna(subset=cols)
     X = np.log(np.clip(d[cols].to_numpy(float), EPS, None))
@@ -185,9 +186,9 @@ def benter_predict(df: pd.DataFrame, coef: dict, race: str = "race_id") -> pd.Se
 
 def benter_two_stage(train: pd.DataFrame, test: pd.DataFrame, model: str, market: str,
                      y: str = "y", race: str = "race_id", **delta_kw) -> dict:
-    """train で α（model）, β（market）を当てはめ、test で結合 vs 市場の ΔlogLoss を測る。
+    """train で α（model）と β（market）を推定し、test で結合モデルと市場モデルの ΔlogLoss を評価する。
 
-    α≈0（CI が 0 を含む）なら、モデルは市場に情報を足していない。
+    α が 0 付近（信頼区間が 0 を含む）であれば、モデルは市場に対して追加の予測情報を持っていないとみなせる。
     """
     fit = fit_benter(train, [model, market], y, race)
     t = test.assign(_p_comb=benter_predict(test, fit["coef"], race))
@@ -212,10 +213,10 @@ def shuffle_within_race(df: pd.DataFrame, p: str, rng: np.random.Generator,
 def placebo(df: pd.DataFrame, make_p: Callable[[pd.DataFrame, np.random.Generator], pd.Series],
             p_ref: str, n_rep: int = 20, seed: int = 0, y: str = "y", race: str = "race_id",
             n_boot: int = 200, **delta_kw) -> pd.DataFrame:
-    """make_p(df, rng) が返す偽の確率で ΔlogLoss を n_rep 回測る。
+    """make_p(df, rng) が生成するプラセボ確率について ΔlogLoss を n_rep 回計測する。
 
-    例: ``lambda d, r: shuffle_within_race(d, "p_model", r)``。時間をずらしたラベルで学習した
-    モデルなど、学習を含む偽モデルも同じ形の callable にして渡す。
+    例: ``lambda d, r: shuffle_within_race(d, "p_model", r)``。
+    ラベルを時間方向にずらして再学習する検証なども、同じ形式の callable として渡せる。
     """
     rng = np.random.default_rng(seed)
     rows = []
@@ -232,14 +233,14 @@ def simulate_bets(df: pd.DataFrame, p: str, *, decision_odds: str, payout_odds: 
                   threshold: float = 1.0, stake: float = 1.0, y: str = "y", race: str = "race_id",
                   order: Sequence[str] = ("date",), cluster: str | None = None,
                   n_boot: int = 2000, seed: int = 0, level: float = 0.95) -> dict:
-    """単勝の均等賭け。p·decision_odds > threshold の馬を買い、payout_odds で払い戻す。
+    """単勝の均等ベットをシミュレートする。p * decision_odds > threshold の馬を購入し、payout_odds で精算する。
 
-    - decision_odds: 購入判断に使うオッズ（締切前の時点で知り得るもの）。
-    - payout_odds: 払戻しに使うオッズ（確定オッズ、同着なら公式の払戻金/100 を渡す）。
+    - decision_odds: 購入判定に使用するオッズ（締切前の時点で観測可能な値）。
+    - payout_odds: 払戻計算に使用するオッズ（確定オッズ。同着時は公式払戻金 / 100 を渡す）。
       同着の勝ち馬はそれぞれ y=1 として payout_odds で払い戻す。
-    - 判断時に買ったが payout_odds が NaN（発走取消など）の馬は返還扱いで除き、n_void に数える。
-    ROI = 払戻計/賭け金計 − 1（控除率込み）。CI はクラスタ（既定はレース）ブートストラップ。
-    max_drawdown は order 順の累積損益の山から谷の最大幅（賭け金単位）。
+    - 判定時に購入対象としたが payout_odds が NaN（発走取消など）となった馬は返還扱いとして除外し、n_void に計上する。
+    ROI は 払戻合計 / 賭け金合計 - 1（控除率込み）。信頼区間はクラスタ（既定はレース）ブートストラップで算出する。
+    max_drawdown は order 順の累積損益における高値からの最大下落幅（賭け金単位）。
     """
     if decision_odds == payout_odds:
         import warnings

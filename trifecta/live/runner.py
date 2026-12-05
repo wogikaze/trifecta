@@ -1,13 +1,13 @@
-"""当日の判断を発走前に回す（``scripts/live.py decide <日付>``）。お金は賭けない（投票は vote が台帳を読んで行う）。
+"""開催日の当日推論ループ（``scripts/live.py decide <日付>``）。買い目判定と台帳出力のみを行い、実投票は vote モジュールが担当する。
 
-各レースで、判断の時刻 decision_at = 発走 − 10 分が来たら:
+各レースについて判断時刻 decision_at = 発走時刻 - 10 分に到達したタイミングで以下を実行する。
 
-- そのレースの 0B30 の記録のうち captured_at <= decision_at − latency（cutoff）のものだけを読む。
-- 特徴量の行を作り、3 つのモデルで f・p_nomkt・p_naive を出す（preds）。
-- WFN で馬を選び、台帳（<state>/ledger/<日付>/{decisions,bets,preds,features}/<race_key>_N10.parquet）に 1 回だけ書く。
-  書いた時刻が発走より後なら書かない。
+- 対象レースの 0B30 記録のうち captured_at <= decision_at - latency（cutoff）を満たすファイルのみを読み込む。
+- 特徴量を構築し、3 種類のモデルで f、p_nomkt、p_naive を推論する（preds）。
+- WFN で買い目を選定し、判定台帳（<state>/ledger/<日付>/{decisions,bets,preds,features}/<race_key>_N10.parquet）へ一度だけ書き出す。
+  書き出し時刻が発走時刻以降になった場合は台帳へ記録しない。
 
-retro=True は、記録済みの開催日を「各判断の時刻に回したとしたら」で再生する（検証用。mode = retro、別の台帳）。
+retro=True を指定すると、記録済み開催日の各判断時刻を再現するリプレイ検証モード（mode="retro"、検証用台帳へ出力）で動作する。
 """
 
 from __future__ import annotations
@@ -57,20 +57,20 @@ class Runner:
     def _fetch_log(self) -> dict:
         return P.load_fetch_log(self.log_path) if self.log_path is not None and self.log_path.exists() else {}
 
-    # --- 朝の準備 -------------------------------------------------------------
+    # --- 開催日朝の初期化 -----------------------------------------------------
     def setup(self, now: datetime | None = None) -> None:
         cards = P._files(self.raw / P.CARD_SPEC / self.date, self._fetch_log())
         if now is not None:
             cards = [c for c in cards if c[1] <= now]
         if not cards:
-            raise SystemExit(f"{self.date}: 出走表（0B15）の記録がない")
+            raise SystemExit(f"{self.date}: 出走表（0B15）の記録が見つかりません")
         self.card_file, self.card_at = cards[-1]
         rs = pl.read_parquet_schema(self.real / "races.parquet")
         es = pl.read_parquet_schema(self.real / "entries.parquet")
         self.races, ent = LV.card(self.card_file, self.layouts, rs, es)
         eh = pl.read_parquet(self.real / "entries.parquet", columns=["race_key", "horse_id", "sex_code", "horse_weight"])
         rh = pl.read_parquet(self.real / "races.parquet", columns=["race_key", "date"])
-        rh = rh.filter(pl.col("date") < self.races["date"].min())       # 当日以降の結果を使わない（再生でも）
+        rh = rh.filter(pl.col("date") < self.races["date"].min())       # 当日以降の結果を履歴に含めない（リプレイ検証でも同様）
         if self.history_until is not None:
             rh = rh.filter(pl.col("date") <= self.history_until)
         self.entries = LV.impute_weight(ent, eh, rh)
@@ -101,7 +101,7 @@ class Runner:
             st_meta.write_text(json.dumps(info, ensure_ascii=False, indent=1))
         self.model = TanshoModel(self.model_dir, threads=self.threads)
         self.log(f"setup: {self.races.height} レース、{self.static.height} 頭、出走表 {self.card_file.name}、"
-                 f"processed の最後の開催日 {info['processed_last_date']}、モデル {self.model_dir}")
+                 f"processed 最終開催日 {info['processed_last_date']}、モデル {self.model_dir}")
 
     # --- 時刻 -----------------------------------------------------------------
     def changes(self, now: datetime) -> dict[str, pl.DataFrame]:
@@ -111,14 +111,14 @@ class Runner:
         return out
 
     def weights(self, cutoff: datetime) -> pl.DataFrame:
-        """0B11（速報馬体重）のうち、cutoff までに記録した発表（馬ごとに最後のもの）。"""
+        """0B11（速報馬体重）のうち cutoff までに記録された最新発表を馬ごとに取得する。"""
         files = [f for f in P._files(self.raw / P.WEIGHT_SPEC / self.date, self._fetch_log()) if f[1] <= cutoff]
         return P.weights_asof(P.parse_weights(files, self.layouts) if files else None, cutoff)
 
     def times(self, changes: dict) -> pl.DataFrame:
         return W.decision_times(self.schedule, changes.get("post_changes"), self.N, self.latency)
 
-    # --- 確率（cutoff までの情報） ------------------------------------------------
+    # --- 勝率推論（cutoff 時点までの情報のみ使用） ---------------------------------
     def preds(self, rk: str, changes: dict) -> pl.DataFrame | None:
         if self.ledger.has("preds", rk, self.N):
             return pl.read_parquet(self.ledger.path("preds", rk, self.N))
@@ -144,7 +144,7 @@ class Runner:
         ok = set(odds.filter(pl.col("win_status") == "ok")["umaban"].to_list())
         live = (set(ent["umaban"].to_list()) - scr) & ok
         w = LV.weather_asof(changes["weather"], rk[:10], cutoff)
-        # 馬体重: cutoff までに記録した 0B11 の発表で置き換える（発表のない馬は朝の近似のまま）
+        # 馬体重: cutoff までに記録された 0B11 発表で差し替える（未発表の馬は朝時点の仮補完値のまま）
         hw_seen = self.weights(cutoff).filter(pl.col("race_key") == rk)
         static, hw = LV.apply_weights(self.static.filter(pl.col("race_key") == rk), self.entries, hw_seen)
         X = LV.assemble(static, mk, odds, {rk: live}, {rk: w}, self.model.k)
@@ -172,7 +172,7 @@ class Runner:
         self.ledger.write("features", rk, self.N, pl.from_pandas(fx))
         return pr
 
-    # --- 1 レースの判断 ---------------------------------------------------------
+    # --- 1 レースの買い目判定 ---------------------------------------------------
     def decide(self, rk: str, now: datetime) -> dict:
         changes = self.changes(now)
         r = self.times(changes).filter(pl.col("race_key") == rk).row(0, named=True)
@@ -186,7 +186,7 @@ class Runner:
         fr = W.decide(tables, pr, self.sp, latency_sec=self.latency, max_age_sec=self.max_age, mode=self.mode, meta=self.meta)
         decided_at = datetime.now() if not self.retro else now
         if not self.retro and decided_at >= r["post_at"]:
-            self.log(f"{rk}: 書く時刻 {decided_at:%H:%M:%S} が発走 {r['post_at']:%H:%M} より後。台帳には書かない")
+            self.log(f"{rk}: 出力時刻 {decided_at:%H:%M:%S} が発走時刻 {r['post_at']:%H:%M} を過ぎたため台帳への記録を中止します")
             return {"race_key": rk, "status": "after_post"}
         for kind in ("decisions", "bets"):
             df = fr[kind]
@@ -199,7 +199,7 @@ class Runner:
                  f"status={d['status']} bets={d['n_bets']} stake_wfn={d['stake']:.0f}")
         return {"race_key": rk, "status": d["status"], "n_bets": d["n_bets"]}
 
-    # --- ループ ----------------------------------------------------------------
+    # --- リアルタイム実行ループ -------------------------------------------------
     def run(self, wait_sec: float = 8.0, late_sec: float = 90.0, poll_sec: float = 2.0, skip_log: Path | None = None) -> None:
         done = {rk for rk in self.schedule["race_key"] if self.ledger.has("decisions", rk, self.N)}
         skipped: set = set()
@@ -215,7 +215,7 @@ class Runner:
                     continue
                 if now > r["decision_at"] + timedelta(seconds=late_sec):
                     skipped.add(rk)
-                    self.log(f"skip {rk}: 判断の時刻 {r['decision_at']:%H:%M:%S} を過ぎてから始めた")
+                    self.log(f"skip {rk}: 判断時刻 {r['decision_at']:%H:%M:%S} を過ぎた後に開始されたため見送ります")
                     if skip_log is not None:
                         with open(skip_log, "a", encoding="utf-8") as f:
                             f.write(json.dumps({"race_key": rk, "decision_at": str(r["decision_at"]),
@@ -230,13 +230,13 @@ class Runner:
                     continue
                 done.add(rk)
             if todo == 0:
-                self.log("全レースの判断の時刻を過ぎた。終了")
+                self.log("全レースの判断時刻を過ぎたため終了します")
                 return
             sys.stdout.flush()
             time.sleep(poll_sec)
 
     def replay(self, race_keys: list[str] | None = None) -> None:
-        """記録済みの開催日を、各判断の時刻（decision_at + 1 秒）に回したとして再生する（retro）。"""
+        """記録済み開催日について、各レースの判断時刻（decision_at + 1 秒）を再現してリプレイ検証を実行する（retro）。"""
         ch_all = self.changes(datetime(2100, 1, 1))
         for r in self.times(ch_all).sort("decision_at").iter_rows(named=True):
             if race_keys and r["race_key"] not in race_keys:

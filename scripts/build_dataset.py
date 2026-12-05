@@ -1,12 +1,12 @@
-"""JRA-VAN の生データ（Windows 側の取得の出力）から processed の parquet を作る。
+"""JRA-VAN の生データ（Windows 側で取得したテキスト）から前処理済み Parquet データセットを生成する。
 
-    uv run python scripts/build_dataset.py                      # 単勝基本モデルに要るテーブル（既定）
-    uv run python scripts/build_dataset.py --tables all         # 全テーブル（確定の馬連〜3連単も）
+    uv run python scripts/build_dataset.py                      # 単勝基本モデルに必要なテーブルのみ生成（既定）
+    uv run python scripts/build_dataset.py --tables all         # 全テーブルを生成（馬連〜3連単の確定オッズを含む）
     uv run python scripts/build_dataset.py --tables races entries --years 2024
 
-差分更新: 生ファイルの大きさと更新時刻が前回と同じなら読み直さない。--force で全部読み直す。
---years は読み直す生ファイル（RACE/<年>.txt、SLOP/<年>.txt、0B41/<年>/、0B42/<年>/）を絞る。
-生データは TRIFECTA_RAW、出力は TRIFECTA_PROCESSED、仕様書の CSV は TRIFECTA_JV_SPEC（scripts/jv_spec.py で作る）。
+差分更新に対応しており、生ファイルのサイズと更新時刻が前回と同じ場合は再読み込みをスキップする（--force で全件再構築）。
+--years を指定すると読み込み対象の生ファイル（RACE/<年>.txt、SLOP/<年>.txt、0B41/<年>/、0B42/<年>/）を絞り込める。
+入出力パスは環境変数 TRIFECTA_RAW、TRIFECTA_PROCESSED、TRIFECTA_JV_SPEC（scripts/jv_spec.py で生成）で指定する。
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from pathlib import Path
 from trifecta import paths
 from trifecta.jvdata.build import TABLES, Paths, run
 
-# 単勝基本モデルに要るテーブル（学習・当日の判断・検証）
+# 単勝基本モデルで使用するテーブル（学習、当日推論、バックテスト）
 TANSHO_TABLES = ["races", "entries", "payouts", "odds_final", "horses", "training_slope", "training_wood",
                  "odds_ts_win", "odds_ts_quinella_snap"]
 
@@ -40,11 +40,11 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=paths.PROCESSED)
     ap.add_argument("--spec", type=Path, default=paths.SPEC)
     ap.add_argument("--jobs", type=int, default=8)
-    ap.add_argument("--force", action="store_true", help="変更がなくても読み直す")
+    ap.add_argument("--force", action="store_true", help="ファイルに変更がなくても全件再構築する")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     if not args.spec.exists():
-        ap.error(f"仕様書の CSV がない: {args.spec}（scripts/jv_spec.py で SDK の xlsx から作る）")
+        ap.error(f"仕様書 CSV が見つかりません: {args.spec}（scripts/jv_spec.py で SDK の xlsx から生成してください）")
     tables = list(TABLES) if "all" in args.tables else args.tables
     run(Paths(raw=args.raw, out=args.out, spec=args.spec), tables, parse_years(args.years), args.jobs, args.force)
 

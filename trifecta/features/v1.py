@@ -1,28 +1,24 @@
-"""オッズを使わない特徴量（features_v1）。1 行 = 1 レースの 1 出走馬（race_key, umaban）。
+"""オッズ未使用の基本特徴量 features_v1（1 行 = 1 レース × 1 出走馬、キー: race_key, umaban）。
 
-入力は ``data/processed/jra-van/`` の races・entries・horses・training_slope・training_wood。
-**オッズ・人気は一切使わない**（市場の情報は後の段で別に足す）。
+入力は ``data/processed/jra-van/`` 配下の races、entries、horses、training_slope、training_wood。
+**オッズや人気順は一切使用しない**（市場情報は別ブロックで結合する）。
 
-## 情報の使える時点（各特徴量の ``availability``）
+## 各特徴量の入手タイミング（``availability``）
 
-- ``race_card``: 出馬表の確定時（レース前日まで）に分かる。競走条件・距離・枠番・馬番・負担重量・騎手など。
-- ``race_day``: レース当日の発走前に発表される。馬場状態・天候・馬体重と増減・出走頭数（取消・除外の反映後）。
-- ``history``: **レース日より厳密に前の日**のレース結果・調教だけから作る。同じ日の他のレースの結果も使わない。
+- ``race_card``: 出馬表確定時（レース前日まで）に判明する情報（競走条件、距離、枠番、馬番、負担重量、騎手など）。
+- ``race_day``: レース当日の発走前に発表される情報（馬場状態、天候、馬体重・増減、取消・除外反映後の出走頭数）。
+- ``history``: **対象レース日より厳密に前の開催日** のレース結果と調教データのみから生成する。同日の他レース結果も使用しない。
 
-## リークを避ける仕組み
+## リーク防止設計
 
-- 過去成績は「馬 × 日付」で一意（同じ日に 2 回走る馬はいない、を確かめる）なので、
-  馬ごとに日付順に並べて ``shift(1)`` 以降だけを使う。
-- 騎手・調教師・種牡馬の率、スピード指数の基準（コース × 距離 × 馬場の平均・標準偏差）は、
-  日ごとに集計してから累積し、**その日の分を引いた**値（前日までの累積）を使う。直近 N 日の率は
-  ``closed="left"`` の窓（その日を含まない）。
-- 調教は ``train_date <= レース日 − 1`` の最新の 1 本と、その前 ``training_window_days`` 日の本数。
-- 結果の列（着順・タイム・上がり・着差・通過順・賞金・異常区分 4〜7）は過去の行の値としてだけ読む。
-- ``tests/test_features.py`` が、ある日 D 以降のデータを消し・D 当日の結果を壊しても、D 以前の行の
-  特徴量が変わらないことを合成データで確かめる。
+- 過去成績は (horse_id, date) で一意であることを検証したうえで、馬ごとに日付昇順で並べて ``shift(1)`` 以降のみを参照する。
+- 騎手、調教師、種牡馬の勝率・3 着内率、およびスピード指数基準（コース × 距離 × 馬場状態の平均・標準偏差）は
+  日次集計を累積した値から **当日分を差し引いた** 前日までの累積値を使用する。直近 N 日集計には ``closed="left"`` を用いる。
+- 調教は ``train_date <= レース日 - 1`` の最新 1 本および直近 ``training_window_days`` 日間の本数を使用する。
+- 結果列（着順、タイム、上がり 3F、着差、通過順、獲得賞金、異常区分 4〜7）は過去走の値としてのみ参照する。
 
-対象（universe）: JRA、中止でないレース、``min_year`` 以降、出走した馬（異常区分 1 出走取消・
-2 発走除外・3 競走除外を除く。4 競走中止〜7 降着は出走扱い）。
+対象範囲（universe）: JRA の非中止レース、``min_year`` 以降、実出走馬（異常区分 1: 出走取消、2: 発走除外、3: 競走除外を除外。
+4: 競走中止〜7: 降着は出走扱い）。
 """
 
 from __future__ import annotations
@@ -43,16 +39,16 @@ CACHE_PATH = DATA_DIR / "derived" / f"{FEATURES_VERSION}.parquet"
 
 @dataclass(frozen=True)
 class FeatureConfig:
-    min_year: int = 1986                 # これより前のレースは出走馬が欠けている（docs/data/processed.md）
-    not_started_codes: tuple = (1, 2, 3)  # 出走取消・発走除外・競走除外
-    n_last: int = 5                      # 直近何走の着順を並べるか
-    n_recent_mean: int = 3               # スピード指数などの直近平均の走数
-    rate_prior_strength: float = 20.0    # 騎手・調教師・種牡馬の率の縮小（仮想的な出走数）
-    recent_days: int = 365               # 直近の率の窓（日）
-    speed_min_n: int = 30                # スピード指数の基準に要る過去の完走頭数
-    behind_clip: tuple = (-2.0, 10.0)    # 着差（秒 / 1000m）の切り詰め
-    fig_clip: tuple = (-10.0, 10.0)      # スピード指数・上がり指数の切り詰め（SD 単位）
-    training_window_days: int = 14       # 調教を見る日数（レース前日から遡る）
+    min_year: int = 1986                 # 1985 年以前は出走馬データに欠損があるため除外
+    not_started_codes: tuple = (1, 2, 3)  # 出走取消、発走除外、競走除外
+    n_last: int = 5                      # ラグ着順を展開する直近走数
+    n_recent_mean: int = 3               # スピード指数等の直近平均に用いる走数
+    rate_prior_strength: float = 20.0    # 騎手・調教師・種牡馬率の縮小推定における仮想出走数
+    recent_days: int = 365               # 直近率の集計ウィンドウ（日）
+    speed_min_n: int = 30                # スピード指数基準値の算出に必要な最低過去完走頭数
+    behind_clip: tuple = (-2.0, 10.0)    # 距離換算着差（秒 / 1000m）のクリップ範囲
+    fig_clip: tuple = (-10.0, 10.0)      # スピード指数・上がり指数のクリップ範囲（SD 単位）
+    training_window_days: int = 14       # 調教本数の集計期間（レース前日からさかのぼる日数）
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "FeatureConfig":
@@ -280,7 +276,7 @@ def _training(targets: pl.DataFrame, tr: pl.DataFrame, cols: dict[str, str], pre
 def build_features(races: pl.DataFrame, entries: pl.DataFrame, horses: pl.DataFrame | None = None,
                    training_slope: pl.DataFrame | None = None, training_wood: pl.DataFrame | None = None,
                    cfg: FeatureConfig = FeatureConfig()) -> pl.DataFrame:
-    """特徴量の表を作る。返り値は KEY_COLS + LABEL_COLS + FEATURES の列。"""
+    """features_v1 特徴量テーブルを生成する。返り値は KEY_COLS + LABEL_COLS + FEATURES の各列を含む。"""
     x = base_frame(races, entries, cfg)
 
     # 過去の 1 走ごとの値（結果を使う。過去の行としてだけ読む）
@@ -393,7 +389,7 @@ def data_version(data_dir: Path = DATA_DIR, cfg: FeatureConfig = FeatureConfig()
 
 def load_features(cfg: FeatureConfig = FeatureConfig(), data_dir: Path = DATA_DIR,
                   rebuild: bool = False) -> pl.DataFrame:
-    """キャッシュがあり版が同じなら読む。なければ作って保存する。"""
+    """キャッシュが存在しバージョンが一致すれば読み込み、それ以外は再構築して保存する。"""
     path = data_dir / "derived" / f"{FEATURES_VERSION}.parquet"
     meta = path.with_suffix(".json")
     ver = data_version(data_dir, cfg)

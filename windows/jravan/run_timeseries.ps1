@@ -1,8 +1,8 @@
-﻿# 時系列オッズ（0B41・0B42）を新しい年から古い年へ取る。引数: 止める時刻 HHMM（既定 0730）
+﻿# 時系列オッズ（0B41、0B42）を新しい年から古い年へ遡って取得する。引数 -StopAt: 終了時刻 HHMM（既定 0730）
 param([string]$StopAt = '0730')
-$root = if ($env:JV_ROOT) { $env:JV_ROOT } else { 'C:\trifecta\jra-van' }   # 取得の置き場所（環境変数 JV_ROOT で変える）
+$root = if ($env:JV_ROOT) { $env:JV_ROOT } else { 'C:\trifecta\jra-van' }   # データ保存先ルート（環境変数 JV_ROOT で変更可能）
 $env:PYTHONIOENCODING = 'utf-8'
-# 他の取得（Day 0 のセットアップなど）と JV-Link を同時に使わない。run_day0.ps1 から呼ばれたときは同じプロセスなので取れる
+# 他の取得処理（初回セットアップ等）との JV-Link 同時利用を防ぐ排他制御。run_day0.ps1 経由時は同一プロセス内なので通過する
 $m = New-Object System.Threading.Mutex($false, 'Global\trifecta-jv')
 try { $got = $m.WaitOne([TimeSpan]::FromMinutes(40)) } catch [System.Threading.AbandonedMutexException] { $got = $true }
 if (-not $got) { "$(Get-Date -Format s) run_timeseries: 別の取得が実行中なので終える" | Add-Content "$root\logs\mutex_skip.log"; exit 0 }

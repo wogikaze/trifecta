@@ -1,14 +1,14 @@
-"""市場をオフセットにした学習の部品（レース内 softmax = 条件付きロジット）。
+"""市場確率をオフセットにしたレース内ソフトマックス（条件付きロジット）学習用コンポーネント。
 
-- ``RaceSoftmax``: LightGBM の自作目的関数と評価関数。スコア s_i（init_score = log p_market を含む）を
-  レース内で softmax し、損失 L = Σ_races −Σ_i t_i log p_i（t = y/Σy、同着は等分）。
-  勾配 g_i = p_i − t_i、ヘッセ行列は対角 h_i = p_i(1 − p_i)（Newton の近似。真の行列は p_i δ_ij − p_i p_j）。
-  LightGBM 4.x では fobj / feval に渡る preds は init_score を含む。predict() は init_score を含まないので、
-  予測は ``log p_market + booster.predict(raw_score=True)`` を softmax する。
-- ``fit_clogit``: 線形の条件付きロジット（Bolton–Chapman、Benter の第 1 段）を L2 つきで当てはめる。
-- ``design_matrix``: 標準化・欠損の補完と欠損指示変数（平均・SD・中央値は学習期間だけから）。
+- ``RaceSoftmax``: LightGBM 用のカスタム目的関数および評価関数。スコア s_i（init_score = log p_market を含む）に
+  レース内 softmax を適用し、損失 L = Σ_races -Σ_i t_i log p_i（t = y / Σy、同着は等分）を最小化する。
+  勾配は g_i = p_i - t_i、ヘッセ行列には対角近似 h_i = p_i(1 - p_i) を用いる（厳密なヘッセ行列は p_i δ_ij - p_i p_j）。
+  LightGBM 4.x では fobj / feval に渡される preds は init_score を含む一方、predict() の返り値には含まれないため、
+  推論時は ``log p_market + booster.predict(raw_score=True)`` に softmax を適用する。
+- ``fit_clogit``: L2 正則化付きの線形条件付きロジット（Bolton–Chapman / Benter 第 1 段階）を推定する。
+- ``Standardizer``: 学習期間の統計量を用いて標準化および欠損値補完（中央値補完 + 欠損フラグ付与）を行う。
 
-勝ち馬のいないレース（Σy = 0）は渡す前に除くこと（t が定義できない）。
+勝ち馬が存在しないレース（Σy = 0）は目標値 t を定義できないため、あらかじめ除外しておくこと。
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ def race_softmax_grad_hess(score: np.ndarray, t: np.ndarray, gid: np.ndarray, n:
 
 @dataclass
 class RaceSoftmax:
-    """1 つの lgb.Dataset 用の目的関数・評価関数。行の並びは Dataset と同じであること。"""
+    """1 つの lgb.Dataset に対応する目的関数と評価関数。行順序は Dataset と一致させる必要がある。"""
 
     race: np.ndarray
     y: np.ndarray
@@ -77,7 +77,7 @@ class RaceSoftmax:
 
 
 def make_feval(evaluators: dict[int, RaceSoftmax]):
-    """id(Dataset) → RaceSoftmax の辞書から feval を作る（valid ごとに別のレース構造を持つため）。"""
+    """id(Dataset) -> RaceSoftmax の対応表から LightGBM 用 feval を生成する（valid セットごとに異なるレース構造を扱うため）。"""
 
     def feval(preds, dataset):
         return "race_logloss", evaluators[id(dataset)].metric(preds), False
@@ -89,9 +89,9 @@ def make_feval(evaluators: dict[int, RaceSoftmax]):
 
 def fit_clogit(X: np.ndarray, t: np.ndarray, gid: np.ndarray, n: int, l2: float = 0.0,
                maxiter: int = 1000) -> dict:
-    """p ∝ exp(Xβ) をレース平均の損失 + (l2/2)·||β||² 最小で当てはめる。切片はない（レース内で消える）。
+    """p ∝ exp(Xβ) をレース平均損失 + (l2 / 2) * ||β||^2 の最小化で推定する（切片はレース内正規化で消えるため不要）。
 
-    se はペナルティなしのヘッセ行列（Σ_r Cov_p(x)）の逆から（レース独立を仮定、参考値）。
+    se は正則化なしのヘッセ行列（Σ_r Cov_p(x)）の疑似逆行列から算出した参考値（レース独立を仮定）。
     """
     X = np.asarray(X, float)
 
@@ -142,15 +142,15 @@ class Standardizer:
         return np.hstack([z, na]), [*self.cols, *[f"{c}_isna" for c in self.na_cols_]]
 
 
-# --- 上位 3 着の Plackett-Luce（探索 08） ----------------------------------------------
+# --- 上位 3 着に対する Plackett-Luce 目的関数 ----------------------------------------------
 
 @dataclass
 class RacePL:
-    """1 着は RaceSoftmax と同じ（同着は等分）。2・3 着は、残った馬の中で exp(γ_k·score) に比例して選ばれる。
+    """1 着は RaceSoftmax と同様に扱い（同着は等分）、2・3 着は残存馬の中で exp(γ_k * score) に比例して選ばれるモデル。
 
-    L = Σ_races [ −Σ t log softmax(score) + Σ_{k=2,3} w_k ( −γ_k s_{c_k} + log Σ_{j∈R_k} exp(γ_k s_j) ) ]
-    R_k は 1〜k−1 着の馬を除いた出走馬（着順のない馬 = 中止・失格も残る）。k 着の馬がちょうど 1 頭のレースだけ
-    （それより前の着順も 1 頭ずつ）その段を足す。勾配は w_k γ_k (p^k − 1[c_k])、対角ヘッセ行列は w_k γ_k² p^k (1 − p^k)。
+    L = Σ_races [ -Σ t log softmax(score) + Σ_{k=2,3} w_k ( -γ_k s_{c_k} + log Σ_{j∈R_k} exp(γ_k s_j) ) ]
+    R_k は 1〜k-1 着を除いた出走馬集合（中止・失格など着順のない馬も含む）。k 着以前の各着順がちょうど 1 頭ずつのレースのみ
+    当該ステージを損失へ加算する。勾配は w_k γ_k (p^k - 1[c_k])、対角ヘッセ行列は w_k γ_k^2 p^k (1 - p^k)。
     """
 
     race: np.ndarray
