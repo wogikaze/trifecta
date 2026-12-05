@@ -1,0 +1,38 @@
+[project]
+name = "trifecta"
+version = "0.1.0"
+description = "JRA 単勝馬券の予測・バックテスト・自動投票を行う競馬 AI パッケージ"
+requires-python = ">=3.12"
+dependencies = [
+    "lightgbm==4.7.0",
+    "numpy==2.5.4",
+    "pandas==3.1.1",
+    "polars==2.1.0",
+    "pyarrow==26.0.1",
+    "scipy==1.18.1",
+    "pyyaml>=6",
+]
+
+[project.optional-dependencies]
+spec = ["openpyxl>=3.1", "pandas>=3.1"]   # JRA-VAN 仕様書（xlsx）からフォーマット CSV を生成する際に使用
+
+[dependency-groups]
+dev = ["pytest>=9", "ruff>=0.14"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["trifecta"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501", "E731", "E741"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

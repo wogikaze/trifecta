@@ -1,0 +1,34 @@
+name: 設計判断（decision）
+description: データ分割、評価指標、特徴量方針、投票ルール、資金上限など、理由を残すべき設計判断を提案・記録する
+title: "decision: "
+labels: ["decision", "decision:proposed"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        採用（`decision:accepted`）された Issue の本文は書き換えないでください。
+        方針を変更する場合は新しい Issue を起票し、この Issue に `decision:superseded` ラベルと後継 Issue へのリンクを追加してください。
+  - type: textarea
+    id: context
+    attributes:
+      label: 背景
+      description: 解決したい課題と、現時点で判断が必要な理由を記載してください。関連する実験、Issue、PR があればリンクしてください。
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: 選択肢
+      description: 各案のメリット・デメリットを記載してください。実測値がある場合は、対象のモデルと評価期間も明記してください。
+    validations:
+      required: true
+  - type: textarea
+    id: decision
+    attributes:
+      label: 決定内容
+      description: 採用した案を記載してください（提案時点では空欄で構いません）。
+  - type: textarea
+    id: consequences
+    attributes:
+      label: 影響と見直し条件
+      description: この決定によって変わる点、今後の遵守事項、将来見直すための条件を記載してください。

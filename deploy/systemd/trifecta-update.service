@@ -1,0 +1,11 @@
+# 前処理済みデータ（processed）を更新するサービス（Windows 側 18:05 の差分取得完了後に実行）。
+# 当日推論の実行中には動かさないこと。
+[Unit]
+Description=trifecta: JRA-VAN の前処理済みデータ（processed）を更新
+[Service]
+Type=oneshot
+Environment=TRIFECTA_PROCESSED=%h/trifecta-data/processed/jra-van
+Environment=TRIFECTA_RAW=/mnt/c/trifecta/jra-van/raw
+Environment=TRIFECTA_JV_SPEC=%h/trifecta-data/spec/JV-Data仕様書__フォーマット.csv
+WorkingDirectory=%h/trifecta
+ExecStart=/usr/bin/nice %h/trifecta/.venv/bin/python scripts/build_dataset.py

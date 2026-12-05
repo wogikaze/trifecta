@@ -1,0 +1,13 @@
+# 開催日朝の当日推論サービス（買い目判定のみ、実投票は行わない）。
+# ~/.config/systemd/user/ へ配置し、パスと環境変数を各自の環境に合わせて変更してください。
+[Unit]
+Description=trifecta: 開催日の当日推論（単勝基本モデル）
+[Service]
+Type=simple
+Environment=TRIFECTA_PROCESSED=%h/trifecta-data/processed/jra-van
+Environment=TRIFECTA_RAW=/mnt/c/trifecta/jra-van/raw
+Environment=TRIFECTA_MODELS=%h/trifecta-data/models
+Environment=TRIFECTA_STATE=%h/trifecta-data/state
+Environment=TRIFECTA_JV_SPEC=%h/trifecta-data/spec/JV-Data仕様書__フォーマット.csv
+ExecStart=%h/trifecta/scripts/raceday.sh
+TimeoutStartSec=0

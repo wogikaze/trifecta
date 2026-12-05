@@ -1,0 +1,7 @@
+[Unit]
+Description=trifecta: 月〜金の 19:30 に processed を更新（月曜に確定成績、木・金に出馬表と調教データを反映）
+[Timer]
+OnCalendar=Mon..Fri *-*-* 19:30:00
+Persistent=true
+[Install]
+WantedBy=timers.target
