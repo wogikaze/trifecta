@@ -1,0 +1,109 @@
+# 単勝基本モデル（tansho_kihon）
+# 単勝・確定オッズ補正とオッズなし予想・資金連動・オッズ下落を見込む変動額。
+# 実投票で使っている作りを、この 1 ファイルの値だけで作り直せるようにした。コードに数値を書かない。
+#
+# 流れ:
+#   1. 残差モデル（residual）: 確定の単勝オッズの市場をオフセットにしたレース内ソフトマックスの LightGBM。
+#      発走 10 分前までの情報の特徴量 225 列で、確定の市場からの補正 f を学ぶ。5 seed の平均。
+#   2. オッズなし予想（nomkt・naive）: オッズを使わない 2 つのモデル。市場と比べて「人気しすぎ」の馬を外すのに使う。
+#   3. 選ぶ（policy.wfn）: 10 分前のオッズ O と f で EV = exp(f)/(S·Z)。EV > 1.05 かつ 2 つのフィルタを通る馬。
+#   4. 賭け金（policy.wfk）: 余裕（開始資金 + 精算済みの損益 − 結果待ち）× λ × オッズの目減りを見込んだケリーの比 × 時間帯の配分。
+#   5. 上限（limits）: 1 レース・1 日・開始時からの累計赤字。
+
+name: tansho_kihon
+title: 単勝基本モデル
+
+# 時系列の分割（両端を含む）。holdout は holdout_from 以降（学習にも early stopping にも使わない）
+split:
+  train: ["2004-01-01", "2018-12-31"]
+  valid: ["2019-01-01", "2021-12-31"]
+  test: ["2022-01-01", "2025-12-31"]
+holdout_from: "2026-01-01"
+
+# pace_v1 の設定
+pace:
+  min_year: 1986
+  from_year: 2004
+  not_started_codes: [1, 2, 3]
+  n_hist: 5
+  n_sim: 10
+  front_pct: 0.25
+  course_prior_races: 30.0
+  bias_days: 21
+  bias_prior_races: 20.0
+  hi_front_frac: 0.35
+  sim_prior_runs: 2.0
+
+models:
+  residual:
+    features: [v1, market_v1, history_v2, market_v2, market_v3, rating_v1, ctx, prerace_v1, pedigree_v1, pace_v1]
+    init: p_fin                      # 確定の単勝の 1/オッズをレース内で足して 1 にした値（学習のオフセットだけに使う）
+    train_from: "2004-01-01"
+    early_stopping_years: [2019, 2020]   # valid のうちこの年だけで early stopping（2021 は使わない）
+    params: {learning_rate: 0.01, num_leaves: 63, min_data_in_leaf: 200, feature_fraction: 0.8, bagging_fraction: 0.8,
+             bagging_freq: 1, lambda_l2: 10.0, max_bin: 255, cat_smooth: 10, num_threads: 8}
+    seeds: [42, 43, 44, 45, 46]
+    num_boost_round: 8000
+    early_stopping_rounds: 200
+  nomkt:
+    features: [v1, rating_v1, prerace_v1, pedigree_v1]
+    init: p_unif                     # 1 / 頭数
+    train_from: "2004-01-01"
+    early_stopping_years: [2019, 2020, 2021]
+    params: {learning_rate: 0.03, num_leaves: 63, min_data_in_leaf: 200, feature_fraction: 0.8, bagging_fraction: 0.8,
+             bagging_freq: 1, lambda_l2: 10.0, max_bin: 255, cat_smooth: 10, num_threads: 4}
+    seeds: [42, 43, 44]
+    num_boost_round: 5000
+    early_stopping_rounds: 200
+  naive:
+    features: [h_pos_1, h_pos_mean5_z, h_fig_max5_z, jk_win_rate_z, h_prize_log_z, h_behind_1, h_same_surface_top3_rate, tr_win_rate_1y]
+    pred_year: 2026                  # 予測する年。学習は pred_year − train_window 〜 pred_year − 1 の全出走馬
+    train_window: 10
+    params: {objective: binary, learning_rate: 0.05, num_leaves: 7, min_data_in_leaf: 500, verbose: -1, num_threads: 4, seed: 42}
+    rounds: 300
+
+# 当日の判断
+decision:
+  minutes_before: 10                 # 発走 10 分前に判断する
+  latency_sec: 5                     # captured_at <= 発走 − 10 分 − latency の記録だけを使う
+  max_age_sec: 180                   # 使う単勝オッズの記録がこれより古いレースは見送る
+  max_training_gap_days: 3           # 調教の表の最終日がレースの日よりこれ以上前なら見送る（stale_training）
+  skip_imputed_horse_weight: true    # 馬体重を前走の値で埋めた馬がいるレースは見送る
+  threads: 2
+
+policy:
+  wfn:                               # 選ぶ馬
+    ev_gt: 1.05
+    nomkt_gt: -0.3                   # log(p_nomkt) − log(p_O) > −0.3（p はその馬の集合の中で足して 1）
+    naive_le: 0.0                    # log(p_naive) − log(p_O) ≤ 0
+    kelly_bankroll_yen: 1000000      # 選ぶ段の切り: 100 万円 × 0.1 × (EV − 1)/(O − 1) が 100 円未満の馬は選ばない
+    kelly_lambda: 0.1
+    unit_yen: 100
+  wfk:                               # 賭け金
+    lambda: 1.0
+    unit_yen: 100                    # 100 円単位に四捨五入。0 円の馬は買わない
+    pace: 1.0                        # min(1, pace × その日の残りの枠 / (残りのレースの数 × mu_adj × λ × 余裕))
+    mu_adj: 0.00430313               # 1 レースあたりの（目減りの補正後の）ケリーの比の和の平均（2025 年の候補から）。年が替わったら calibrate で作り直す
+    drift:                           # 目減りの見込み δ。O_adj = O·exp(δ)
+      # δ = beta0 + ((x − mu)/sd)·beta[1:] + trend、x = (clip(edge), log O, clip(edge)·log O, (log O)²)、edge = log p − log p_O
+      # 2024・2025 年の勝ち馬 6,618 頭で当てはめたリッジ（l2 1）。trend は (2026 − 2024.5) × 市場の傾き。年が替わったら当て直す
+      mu: [0.024328467470856856, 1.714259283115248, 0.04058888584098857, 3.7551449266217496]
+      sd: [0.20351383312196264, 0.9035817820623296, 0.4937894327400639, 3.8290894541567053]
+      beta: [-0.04480988212830188, -0.01040679448046634, -0.1494247605969861, -0.016258888635209093, 0.17612830502155558]
+      edge_clip: [-1.0, 1.5]
+      trend: -0.014946150997107496
+    drift_fit:                       # δ を作り直すとき（verify.py calibrate）の作り方
+      edge_clip: [-1.0, 1.5]
+      ridge_l2: 1.0
+
+limits:                              # 安全装置。変えるときは Issues の decision で合意してから
+  race_yen: 10000
+  day_yen: 20000
+  start_loss_yen: 30000              # 開始時からの累計赤字の上限（= 開始資金）
+
+backtest:
+  decision_min_before_post: 11       # 後からの再生で判断する時刻（10 分前のオッズの発表は約 11 分前）
+  result_min_after_post: 12          # 払戻が台帳に入る時刻
+  win_takeout: 0.20                  # 自分の賭け金が払戻に与える影響の計算に使う控除率
+  n_boot: 10000
+  seed: 0

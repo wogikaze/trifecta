@@ -1,0 +1,12 @@
+name: 不具合
+description: 動かない、結果がおかしい
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 何が起きたか
+      description: コマンド・出力・期待した結果。認証情報や webhook の URL は貼らない
+    validations:
+      required: true

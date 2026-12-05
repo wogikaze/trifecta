@@ -1,0 +1,10 @@
+# processed の作り直し（Windows 側の差分取得 18:05 のあと）。当日の判断の最中には動かさない。
+[Unit]
+Description=trifecta: JRA-VAN の processed を作り直す
+[Service]
+Type=oneshot
+Environment=TRIFECTA_PROCESSED=%h/trifecta-data/processed/jra-van
+Environment=TRIFECTA_RAW=/mnt/c/trifecta/jra-van/raw
+Environment=TRIFECTA_JV_SPEC=%h/trifecta-data/spec/JV-Data仕様書__フォーマット.csv
+WorkingDirectory=%h/trifecta
+ExecStart=/usr/bin/nice %h/trifecta/.venv/bin/python scripts/build_dataset.py

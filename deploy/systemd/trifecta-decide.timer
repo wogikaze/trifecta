@@ -1,0 +1,7 @@
+[Unit]
+Description=trifecta: 当日の判断を毎朝 7:55 に起動（開催日でなければすぐ終わる）
+[Timer]
+OnCalendar=*-*-* 07:55:00
+Persistent=true
+[Install]
+WantedBy=timers.target

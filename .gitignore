@@ -1,0 +1,17 @@
+# データ・モデル・状態（JRA-VAN の規約上、配れない）
+/data/
+/models/
+*.parquet
+*.sqlite3
+# JRA-VAN の SDK・仕様書
+*.xlsx
+JV-Data*.csv
+# 認証情報
+.env
+*.env
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/

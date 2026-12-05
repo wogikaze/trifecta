@@ -1,0 +1,17 @@
+name: アイデア・観察
+description: 試したい作り、気づいたこと、第三者の記録
+title: "idea: "
+labels: ["idea"]
+body:
+  - type: textarea
+    id: original
+    attributes:
+      label: 原文
+      description: 言われたこと・書かれたことをそのまま（要約しない）
+    validations:
+      required: true
+  - type: textarea
+    id: measure
+    attributes:
+      label: どう測るか
+      description: どのモデル・期間・指標で確かめるか（わかる範囲で）

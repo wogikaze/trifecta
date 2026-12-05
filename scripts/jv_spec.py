@@ -1,0 +1,35 @@
+"""JRA-VAN の SDK の仕様書（JV-Data<版>.xlsx の「フォーマット」シート）から、レコードのレイアウトを読む CSV を作る。
+
+    uv run --extra spec python scripts/jv_spec.py <SDK の JV-Data4901.xlsx>     # → TRIFECTA_JV_SPEC（既定 data/spec/）
+
+仕様書は JRA-VAN の著作物なので、リポジトリには入れない。各自 SDK（JRA-VAN Data Lab. の会員ページ）から取る。
+空の行を落として CSV にする。できた CSV から読むレイアウトは 38 種で、版 4.9.0.1 で確かめた。
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+from pathlib import Path
+
+from trifecta import paths
+from trifecta.jvdata.layout import load_layouts
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("xlsx", type=Path)
+    ap.add_argument("--out", type=Path, default=paths.SPEC)
+    a = ap.parse_args()
+    import pandas as pd
+
+    df = pd.read_excel(a.xlsx, sheet_name="フォーマット", header=None, dtype=str).fillna("")
+    rows = [r for r in df.values.tolist() if any(v.strip() for v in r)]
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    with a.out.open("w", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerows(rows)
+    layouts = load_layouts(a.out)
+    print(f"{a.out}: {len(rows)} 行、レイアウト {len(layouts)} 種（{', '.join(sorted(layouts))}）")
+
+
+if __name__ == "__main__":
+    main()

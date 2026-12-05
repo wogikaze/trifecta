@@ -1,0 +1,33 @@
+name: 設計の判断（decision）
+description: 分割・評価・特徴量・賭けの規則・上限など、理由を残すべき判断
+title: "decision: "
+labels: ["decision", "decision:proposed"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        採用（decision:accepted）したら本文は書き換えない。変えるときは新しい Issue を立て、この Issue に decision:superseded と後継へのリンクを付ける。
+  - type: textarea
+    id: context
+    attributes:
+      label: 背景
+      description: 何が問題で、なぜ今決める必要があるか。関係する実験・Issue・PR
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: 選択肢
+      description: それぞれの利点・欠点。測った数値があれば、どのモデル・期間での値か
+    validations:
+      required: true
+  - type: textarea
+    id: decision
+    attributes:
+      label: 決定
+      description: 選んだもの（まだなら空でよい）
+  - type: textarea
+    id: consequences
+    attributes:
+      label: 結果
+      description: この判断で変わること・守ること・あとで見直す条件

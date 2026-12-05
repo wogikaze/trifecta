@@ -1,0 +1,12 @@
+# 開催日の朝の当日の判断（賭けない）。~/.config/systemd/user/ に置き、パスと環境変数を自分の環境に合わせる。
+[Unit]
+Description=trifecta: 当日の判断（単勝基本モデル）
+[Service]
+Type=simple
+Environment=TRIFECTA_PROCESSED=%h/trifecta-data/processed/jra-van
+Environment=TRIFECTA_RAW=/mnt/c/trifecta/jra-van/raw
+Environment=TRIFECTA_MODELS=%h/trifecta-data/models
+Environment=TRIFECTA_STATE=%h/trifecta-data/state
+Environment=TRIFECTA_JV_SPEC=%h/trifecta-data/spec/JV-Data仕様書__フォーマット.csv
+ExecStart=%h/trifecta/scripts/raceday.sh
+TimeoutStartSec=0
