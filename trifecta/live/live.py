@@ -151,11 +151,12 @@ FINAL_KUBUN = ("7", "9")   # races の data_kubun: 成績（月曜）・中止
 
 
 def work_dir_with_today(real: Path, work: Path, races_today: pl.DataFrame, entries_today: pl.DataFrame,
-                        history_until=None) -> Path:
+                        history_until=None, training_until=None) -> Path:
     """processed の表 + 当日の行の作業用 DATA_DIR を作る。大きくて変えない表はシンボリックリンク。
 
     当日より前の日だけを processed から残す（当日以降の行は入れない）。本物のファイルは書き換えない。
     history_until（日付）を渡すと、それより後の結果も入れない（再生で、当日の processed の範囲に合わせるため）。
+    training_until（日付）を渡すと、調教の表もその日までにする（同じく再生用）。
     過去のレースは成績（データ区分 7）・中止（9）の版だけ。木曜以降に races まで作り直すと、前日以前の出走表だけの版
     （データ区分 1〜6）が processed に入るが、学習の履歴にはそういう行がないので入れない（2026-11-16 まではすべて 7 か 9）。
     """
@@ -174,7 +175,10 @@ def work_dir_with_today(real: Path, work: Path, races_today: pl.DataFrame, entri
         dst = work / f"{name}.parquet"
         if dst.is_symlink() or dst.exists():
             dst.unlink()
-        os.symlink((real / f"{name}.parquet").resolve(), dst)
+        if training_until is not None and name.startswith("training"):
+            pl.read_parquet(real / f"{name}.parquet").filter(pl.col("train_date") <= training_until).write_parquet(dst)
+        else:
+            os.symlink((real / f"{name}.parquet").resolve(), dst)
     return work
 
 

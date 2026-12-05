@@ -26,6 +26,10 @@ def git(*a: str) -> str:
     return subprocess.run(["git", *a], cwd=paths.ROOT, capture_output=True, text=True).stdout.strip()
 
 
+def _date(s: str | None):
+    return datetime.strptime(s, "%Y-%m-%d").date() if s else None
+
+
 def ledger_root(mode: str):
     return paths.STATE / ("ledger" if mode == "live" else "ledger_retro")
 
@@ -64,7 +68,7 @@ def cmd_decide(a, cfg) -> None:
     fetch_log = paths.RAW.parent / "logs" / f"realtime_{a.date}.jsonl"
     r = Runner(a.date, cfg, paths.PROCESSED, paths.RAW / "realtime", load_layouts(paths.SPEC), root, out / f"{mode}_work",
                C.model_dir(cfg), meta, fetch_log=fetch_log, retro=a.retro, log=log,
-               history_until=datetime.strptime(a.history_until, "%Y-%m-%d").date() if a.history_until else None)
+               history_until=_date(a.history_until), training_until=_date(a.training_until))
     r.setup()
     if a.retro:
         r.replay(a.races.split(",") if a.races else None)
@@ -83,6 +87,7 @@ def main() -> None:
     s.add_argument("--retro", action="store_true", help="記録済みの開催日を再生する（ledger_retro に書く）")
     s.add_argument("--races", help="retro で再生するレース（race_key をカンマ区切り）")
     s.add_argument("--history-until", help="retro で履歴に入れる結果の最後の日 YYYY-MM-DD（当日に持っていた processed の範囲に合わせる）")
+    s.add_argument("--training-until", help="retro で使う調教の最後の日 YYYY-MM-DD（同じく）")
     a = ap.parse_args()
     cfg = C.load(a.config)
     {"check-data": cmd_check, "decide": cmd_decide}[a.cmd](a, cfg)

@@ -34,7 +34,7 @@ STATIC_VERSION = 1
 class Runner:
     def __init__(self, date: str, cfg: dict, real: Path, raw_realtime: Path, layouts: dict, ledger_root: Path,
                  work: Path, model_dir: Path, meta: dict, fetch_log: Path | None = None, retro: bool = False, log=print,
-                 history_until=None):
+                 history_until=None, training_until=None):
         self.date, self.cfg, self.real, self.layouts = date, cfg, Path(real), layouts
         self.raw = Path(raw_realtime)
         self.log_path = fetch_log
@@ -52,6 +52,7 @@ class Runner:
         self.threads = int(cfg["decision"]["threads"])
         self.pace_cfg = FPC.PaceConfig.from_dict(cfg["pace"])
         self.history_until = history_until
+        self.training_until = training_until
 
     def _fetch_log(self) -> dict:
         return P.load_fetch_log(self.log_path) if self.log_path is not None and self.log_path.exists() else {}
@@ -85,7 +86,8 @@ class Runner:
             self.pace_today, self.pace_hist = pl.read_parquet(pt_path), pl.read_parquet(ph_path)
         else:
             t = time.time()
-            LV.work_dir_with_today(self.real, self.work, self.races, self.entries.drop("_hw_imputed"), self.history_until)
+            LV.work_dir_with_today(self.real, self.work, self.races, self.entries.drop("_hw_imputed"),
+                                   self.history_until, self.training_until)
             keys = self.races["race_key"].to_list()
             self.static = LV.build_static(self.work, keys)
             sg = LV.build_static_g(self.work, keys, self.races["date"].min())
@@ -161,7 +163,8 @@ class Runner:
             n_scratched_known=pl.lit(len(scr)),
             hw_announced_at=pl.lit(hw_seen["announced_at"].max(), pl.Datetime("us")))
         feats = sorted({c for b in self.model.residual + self.model.nomkt for c in b.feature_name()} | set(self.model.naive_features))
-        fx = X[["race_key", "umaban", *[c for c in feats if c in X.columns]]].copy()
+        fx = X.loc[:, ~X.columns.duplicated()]
+        fx = fx[list(dict.fromkeys(["race_key", "umaban", *[c for c in feats if c in fx.columns]]))].copy()
         for c in fx.columns:
             if str(fx[c].dtype) == "category":
                 fx[c] = fx[c].astype(object)
