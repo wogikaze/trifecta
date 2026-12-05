@@ -28,6 +28,25 @@ uv run python scripts/live.py decide 20261206
   `stale_training`・`no_probs` など）。
 - 止まっても同じコマンドで再開できる（書いた判断は飛ばす。判断の時刻を 90 秒過ぎたレースは飛ばす）。
 
+### 学習と当日のずれ（調教の表の鮮度）
+
+学習の表の調教の列（`ts_*`・`tw_*`・`pr_slope_*`・`pr_wood_*`）は「レースの日より前の全部の追い切り」で作る。
+当日の判断は、その朝の processed の調教の表までしか見ない。移植元の運用（金曜の夜に調教の表を作り直す）では、
+日曜のレースに土曜の追い切りが入らず、2026-11-29 は 326 頭のうち 144 頭で坂路の最終追い切りの日・タイムが学習の表と違った。
+`deploy/systemd/trifecta-update.timer` は移植元と同じ月〜金。土曜の夜にも調教の表を作り直すと当日の判断が学習に近づくが、
+実投票の作りが変わるので、変えるなら decision の Issue で決めてから。
+
+### 記録済みの開催日の再生
+
+```sh
+uv run python scripts/live.py decide 20261129 --retro --history-until 2026-11-23 --training-until 2026-11-27
+uv run python scripts/verify.py live 20261129 --retro      # 後からの道筋（学習の表）との予測の差
+```
+
+`--history-until`・`--training-until` で、その日の朝に持っていた processed と調教の表の範囲に合わせる
+（台帳の preds の `training_last_date`、作業ディレクトリの `static_today.json` の `processed_last_date` でわかる）。
+合わせないと、後から入った結果・追い切りを使ってしまう。
+
 ## 自動投票（お金を賭ける）
 
 本人の即PAT を IPATGO（Windows の実行ファイル）で操作する。**本人の端末から、本人が内容を確かめて起動する。**

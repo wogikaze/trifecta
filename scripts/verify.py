@@ -15,7 +15,6 @@ import json
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import polars as pl
 
 from trifecta import backtest as BT
@@ -110,5 +109,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    pd.set_option("future.no_silent_downcasting", True)
     main()
