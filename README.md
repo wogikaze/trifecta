@@ -2,8 +2,11 @@
 
 JRA の単勝馬券を予測し、自動投票まで行う競馬 AI の共同開発リポジトリです。
 
-現在収録しているモデルは **単勝基本モデル**（`configs/tansho_kihon.yaml`）の 1 種類で、実運用中の投票パイプラインをそのまま再現できます。
+現在収録しているモデルは **単勝基本モデル**（`configs/tansho_kihon.yaml`）と **単勝本命モデル**（`configs/honmei.yaml`）の 2 種類です。単勝基本モデルは実運用中の投票パイプラインをそのまま再現でき、単勝本命モデルは別の環境で実投票に使っている構成をこのリポジトリの生データで動くように移植したものです。
 データ取得、学習、バックテスト、当日の買い目判定、即PAT による自動投票まで、このリポジトリのコードのみで完結します。
+
+単勝本命モデルは、確定単勝オッズの市場確率を土台に市場とのずれを学び、発走 6 分前の単勝オッズで 3〜10 倍の馬を期待値で選ぶ別の戦略です。
+台帳・投票台帳は単勝基本モデルと分けています。詳細は [docs/honmei.md](docs/honmei.md) を参照してください。
 
 ## 単勝基本モデルの概要
 
@@ -50,6 +53,18 @@ uv sync
    uv run python scripts/vote.py run --exe <ipatgo.exe> --env-file <認証>     # 即PAT で自動投票を実行（本人の端末から起動）
    ```
 
+単勝本命モデルの手順（同じ生データを使います。詳細は [docs/honmei.md](docs/honmei.md)）:
+
+```sh
+uv run python scripts/honmei.py build                                       # 学習用の表（<PROCESSED>/derived/honmei/）
+uv run python scripts/honmei.py train                                       # models/honmei/ に出力
+uv run python scripts/honmei.py backtest                                    # ウォークフォワードの過去の検証
+uv run python scripts/honmei.py evaluate                                    # 既存の preds.parquet から統計評価を算出
+uv run python scripts/honmei.py compare --from 2026-01-01 --to 2026-11-30   # 単勝基本モデルと同条件比較
+uv run python scripts/honmei.py decide 20261206                             # 発走 5 分 45 秒前に判定して台帳に記録（投票はしない）
+uv run python scripts/vote.py --config configs/honmei.yaml preview 20261206
+```
+
 各データの保存先は環境変数で変更できます（定義は `trifecta/paths.py`）。
 利用可能な環境変数は `TRIFECTA_PROCESSED`、`TRIFECTA_RAW`、`TRIFECTA_MODELS`、`TRIFECTA_STATE`、`TRIFECTA_JV_SPEC` です。
 
@@ -57,10 +72,11 @@ uv sync
 
 | パス | 役割 |
 | --- | --- |
-| `trifecta/` | コアパッケージ。`jvdata/`（JV-Data のパースと Parquet 化）、`features/`（特徴量生成）、`frame.py`・`population.py`・`train.py`（学習）、`live/`（当日推論）、`policy/`（買い目選定と賭け金計算）、`vote/`（即PAT 連携）、`backtest.py`（バックテスト）を収録。 |
+| `trifecta/` | コアパッケージ。`jvdata/`（JV-Data のパースと Parquet 化）、`features/`（特徴量生成）、`frame.py`・`population.py`・`train.py`（学習）、`live/`（当日推論）、`policy/`（買い目選定と賭け金計算）、`vote/`（即PAT 連携）、`backtest.py`（バックテスト）、`honmei/`（単勝本命モデル一式）を収録。 |
 | `scripts/` | 薄い CLI エントリポイント。処理本体は `trifecta/` に配置。 |
 | `configs/` | モデルおよび戦略の全パラメータ定義。コード内へのハードコードを避ける。 |
 | `windows/jravan/` | Windows 側の JV-Link データ取得スクリプトおよびタスクスケジューラ登録スクリプト。 |
+| `windows/target/` | TARGET frontier JV が保存した JV-Data を、生データの置き方に並べ直すスクリプト（JV-Link で一から取り直す代わり）。 |
 | `deploy/` | 開催日の自動実行用設定例（systemd ユーザーユニット）。 |
 | `experiments/` | 実験記録。1 実験につき 1 ディレクトリ `YYYY-MM-DD_<ハンドル>_<実験名>/` を作成（[CONTRIBUTING.md](CONTRIBUTING.md)）。 |
 | `docs/` | ドキュメント類。設計上の意思決定は git には置かず、GitHub Issues の `decision` ラベルで管理。 |
