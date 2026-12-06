@@ -34,18 +34,15 @@ surprise:
   n_sim: 3000
   params: {objective: binary, learning_rate: 0.03, num_leaves: 31, min_child_samples: 400, n_estimators: 1000,
            deterministic: true, force_row_wise: true, seed: 42, verbose: -1}
-  segments:                          # 乱数の区間（移植元と同じ切り方）
-    - {from: "2012-01-01", to: "2024-07-01", seed: 0}
-    - {from: "2024-07-01", to: "2026-01-01", seed: 1}
-    - {from: "2026-01-01", to: "2027-01-01", seed: 2}
-    - {from: "2027-01-01", to: "2028-01-01", seed: 3}
+  seed: 0                            # レース ID と組み合わせて各レース独立に決定的な乱数シードを作る
 
 model:
+  offset: final                      # 学習オフセット: final（確定市場確率）または m5（6 分前市場確率）
   train_start: "2011-01-01"
   seeds: [42, 7, 13, 21]
   num_boost_round: 1000
   params: {learning_rate: 0.03, num_leaves: 31, min_child_samples: 1600, feature_fraction: 0.5, lambda_l2: 30.0,
-           deterministic: true, force_row_wise: true, verbose: -1}
+           deterministic: true, force_row_wise: true, num_threads: 6, verbose: -1}
 
 decision:
   seconds_before: 345                # 発走 5 分 45 秒前から判断を始める（6 分前の発表の直後）
@@ -74,7 +71,9 @@ limits:                              # 実投票の安全上限。変更する�
 
 backtest:
   win_takeout: 0.20
-  # ウォークフォワード: 各期間の始まりより前のレースで学び直す（移植元の検証と同じ切り方）
+  n_boot: 10000                      # 開催日ブロックブートストラップの反復回数
+  seed: 0
+  # ウォークフォワード: 各期間の始まりより前のレースで学び直す（移植元の検証と同じ切り方 + 未参照期間）
   periods:
     - ["2014-01-01", "2015-01-01"]
     - ["2015-01-01", "2016-01-01"]
@@ -94,3 +93,12 @@ backtest:
     - ["2025-01-01", "2025-07-01"]
     - ["2025-07-01", "2026-01-01"]
     - ["2026-01-01", "2026-09-14"]
+    - ["2026-09-14", "2026-12-01"]   # PR #4 作成後に追加した完全未参照期間（2026-09-19〜2026-11-30）
+  eval_blocks:                       # 統計評価を集計する区分（[開始日, 終了日未満]）
+    - {name: "2014〜2020", from: "2014-01-01", to: "2021-01-01"}
+    - {name: "2021〜2024-06", from: "2021-01-01", to: "2024-07-01"}
+    - {name: "2024-07〜2026-09-13", from: "2024-07-01", to: "2026-09-14"}
+    - {name: "2025〜2026-09-13", from: "2025-01-01", to: "2026-09-14"}
+    - {name: "2026-09-14〜2026-11-30（未参照）", from: "2026-09-14", to: "2026-12-01"}
+    - {name: "2021〜2026-11-30", from: "2021-01-01", to: "2026-12-01"}
+    - {name: "全期間（2014〜2026-11-30）", from: "2014-01-01", to: "2026-12-01"}

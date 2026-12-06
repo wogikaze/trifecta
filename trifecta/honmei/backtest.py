@@ -17,8 +17,8 @@ import pandas as pd
 
 from .. import paths
 from ..policy.payout import effective_pay
-from . import dataset, policy
-from .model import Honmei, starts_of, train
+from . import dataset, policy, stats
+from .model import Honmei, add_p_final, starts_of, train
 
 
 def _periods(cfg: dict, start: str | None, end: str | None) -> list[tuple[str, str]]:
@@ -86,7 +86,7 @@ def run(cfg: dict, start: str | None = None, end: str | None = None, retrain: bo
     for a, b in _periods(cfg, start, end):
         mdir = paths.MODELS / "honmei_bt" / a.replace("-", "")
         if retrain or not (mdir / "meta.json").exists():
-            train(feat, cfg, a, mdir, log=log)
+            train(feat, cfg, a, mdir, log=log, retrain=retrain)
         te = feat[(feat["date"] >= a) & (feat["date"] < b)]
         p = score_period(te, Honmei(mdir), pol)
         p["period"] = f"{a}〜{b}"
@@ -95,20 +95,31 @@ def run(cfg: dict, start: str | None = None, end: str | None = None, retrain: bo
         r = np.where(bt["win"] == 1, bt["win_odds"], 0.0)
         log(f"{a}〜{b}: {len(bt):,} 点、的中 {int((r > 0).sum())}、回収率 {r.mean() * 100:.1f}%")
     p = pd.concat(out, ignore_index=True)
+    p = add_p_final(p)
     bets = simulate_stakes(p[p["sel"]], stake, float(cfg["backtest"]["win_takeout"]))
     p = p.merge(bets[["race_id", "umaban", "yen", "ret_yen"]], on=["race_id", "umaban"], how="left")
     bd = dataset.out_dir() / "backtest"
     bd.mkdir(exist_ok=True)
-    keep = ["date", "race_id", "umaban", "period", "win", "win_odds", "odds_m5", "pool_final", "f", "p_m5", "p", "ev", "sel", "yen", "ret_yen"]
+    keep = ["date", "start", "race_id", "umaban", "period", "win", "win_odds", "odds_m5", "pool_final", "f", "p_m5", "p_final", "p", "ev", "sel", "yen", "ret_yen"]
     p[keep].to_parquet(bd / "preds.parquet", index=False)
+    eval_res = stats.evaluate_preds(p[keep], cfg, simulate_fn=simulate_stakes)
     summary = {"all": _summary(bets),
                "by_period": {k: _summary(g) for k, g in bets.groupby("period")},
-               "by_year": {str(k): _summary(g) for k, g in bets.groupby(bets["date"].dt.year)}}
+               "by_year": {str(k): _summary(g) for k, g in bets.groupby(bets["date"].dt.year)},
+               "stats": eval_res}
     (bd / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
     return summary
 
 
+def evaluate(cfg: dict, preds_path=None) -> dict:
+    """既存の preds.parquet から再学習なしで統計評価を実行する。"""
+    p = pd.read_parquet(preds_path or (dataset.out_dir() / "backtest" / "preds.parquet"))
+    return stats.evaluate_preds(p, cfg, simulate_fn=simulate_stakes)
+
+
 def report(summary: dict) -> str:
+    if "stats" in summary:
+        return stats.format_report(summary["stats"])
     lines = ["| 区分 | 点数 | 的中 | 回収率 | 上位 20 除く | 平均オッズ | 金額 | 払い戻し |", "|---|---:|---:|---:|---:|---:|---:|---:|"]
 
     def row(name: str, s: dict) -> str:

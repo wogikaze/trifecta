@@ -83,16 +83,22 @@ def race_key16(date: pd.Timestamp, race_id: str) -> str:
 
 # ---------------------------------------------------------------- SE・RA・UM
 
+KUBUN_ORDER = {**{str(i): i for i in range(1, 8)}, "9": 8, "0": 9}
+
 
 def read_se(files: list[Path]) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """出走表の列（全版）と、確定成績（データ区分 7）の結果の列。"""
+    """出走表の列（JRA 中央 10 場、中止・削除区分を除く最新版）と、確定成績（データ区分 7）の結果の列。"""
     rows, res = [], []
     for ln in lines(files, (b"SE",)):
         if len(ln) < 553 or not ln[28:30].isdigit():
             continue
+        jyo = ln[19:21].decode(errors="replace")
+        if jyo not in C.PLACE:
+            continue
         date, race_id = key(ln)
-        rows.append({"kubun": ln[2:3].decode(), "made": ln[3:11].decode(), "date": date, "race_id": race_id,
-                     "place": C.PLACE.get(ln[19:21].decode()), "kai": int(ln[21:23]), "nichi": int(ln[23:25]), "race_no": int(ln[25:27]),
+        kubun = ln[2:3].decode()
+        rows.append({"kubun": kubun, "kord": KUBUN_ORDER.get(kubun, 0), "made": ln[3:11].decode(), "date": date, "race_id": race_id,
+                     "place": C.PLACE[jyo], "kai": int(ln[21:23]), "nichi": int(ln[23:25]), "race_no": int(ln[25:27]),
                      "umaban": int(ln[28:30]), "horse_id": ln[32:40].decode(), "horse_name": _s(ln[40:76]),
                      "sex": C.SEX.get(ln[78:79].decode()), "color_code": ln[80:82].decode(), "age": int(ln[82:84]),
                      "affiliation": C.AFFILIATION.get(ln[84:85].decode()), "trainer_id": ln[85:90].decode(), "trainer": _s(ln[90:98]),
@@ -105,8 +111,12 @@ def read_se(files: list[Path]) -> tuple[pd.DataFrame, pd.DataFrame]:
                 r[k] = ln[a:b].decode(errors="replace")
             res.append(r)
     se = pd.DataFrame(rows)
-    # 同じ馬・同じレースが何度も入っているときは作成日の新しい方（出走馬名表 → 出馬表 → 成績）
-    se = se.sort_values(["made", "kubun"], kind="stable").drop_duplicates(["race_id", "horse_id"], keep="last")
+    if se.empty:
+        return se, _results(pd.DataFrame(res))
+    # 同じ馬・同じ開催日・同じレースは最新版（削除 0・中止 9 を優先）を残し、削除・中止は除外する
+    se = se.sort_values(["made", "kord"], kind="stable").drop_duplicates(["date", "race_id", "horse_id"], keep="last")
+    se = se[~se["kubun"].isin(["0", "9"])]
+    se = se.sort_values(["date", "made", "kord"], kind="stable").drop_duplicates(["race_id", "horse_id"], keep="last").drop(columns="kord")
     numbered = se.groupby("race_id")["umaban"].transform("max") > 0
     se = se[~(numbered & (se["umaban"] == 0))]
     return se, _results(pd.DataFrame(res))
@@ -129,14 +139,19 @@ def _results(d: pd.DataFrame) -> pd.DataFrame:
 
 
 def read_ra(files: list[Path]) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """レースの条件（全版の最新）と、確定成績（データ区分 7）のラップの列。"""
+    """レースの条件（JRA 中央 10 場、中止・削除を除く最新版）と、確定成績（データ区分 7）のラップの列。"""
     rows, res = [], []
     for ln in lines(files, (b"RA",)):
         if len(ln) < 885:
             continue
+        jyo = ln[19:21].decode(errors="replace")
+        if jyo not in C.PLACE:
+            continue
         date, race_id = key(ln)
+        kubun = ln[2:3].decode()
         trk = int(ln[705:707]) if ln[705:707].isdigit() else 0
-        rows.append({"made": ln[3:11].decode(), "date": date, "race_id": race_id, "grade": ln[614:615].decode().strip(),
+        rows.append({"kubun": kubun, "kord": KUBUN_ORDER.get(kubun, 0), "made": ln[3:11].decode(), "date": date, "race_id": race_id,
+                     "grade": ln[614:615].decode().strip(),
                      "title": _s(ln[32:92]), "kind": ln[616:618].decode(), "mark": ln[618:621].decode(), "wtype": ln[621:622].decode(),
                      "cond": ln[634:637].decode(), "distance": int(ln[697:701]), "track": trk, "rail_code": _s(ln[709:711]),
                      "start": ln[873:877].decode(), "n_horses": int(ln[881:883]), "weather_code": ln[887:888].decode(),
@@ -148,12 +163,16 @@ def read_ra(files: list[Path]) -> tuple[pd.DataFrame, pd.DataFrame]:
             res.append({"made": ln[3:11].decode(), "race_id": race_id, "race_f3f": t3(969), "race_f4f": t3(972),
                         "race_l3f": t3(975), "race_l4f": t3(978), "race_f5f": round(sum(laps[:5]), 1) if len(laps) >= 5 else np.nan,
                         "race_l5f": round(sum(laps[-5:]), 1) if len(laps) >= 5 else np.nan})
-    ra = pd.DataFrame(rows).sort_values("made").drop_duplicates("race_id", keep="last")
-    ra["surface"] = np.select([ra["track"].between(10, 22), ra["track"].between(23, 29)], ["芝", "ダ"], "障")
-    ra["course_flag"] = np.select([ra["track"].isin([12, 13, 14, 16, 18, 19, 20]), ra["track"].between(23, 29), ra["track"] >= 51],
-                                  [8, 1, 2], 0)
-    gcode = np.where(ra["surface"] == "芝", ra["turf_going"], ra["dirt_going"])
-    ra["going"] = pd.Series(gcode, index=ra.index).map(C.GOING)
+    ra = pd.DataFrame(rows)
+    if not ra.empty:
+        ra = ra.sort_values(["made", "kord"], kind="stable").drop_duplicates(["date", "race_id"], keep="last")
+        ra = ra[~ra["kubun"].isin(["0", "9"])]
+        ra = ra.sort_values(["date", "made", "kord"], kind="stable").drop_duplicates("race_id", keep="last").drop(columns=["kubun", "kord"])
+        ra["surface"] = np.select([ra["track"].between(10, 22), ra["track"].between(23, 29)], ["芝", "ダ"], "障")
+        ra["course_flag"] = np.select([ra["track"].isin([12, 13, 14, 16, 18, 19, 20]), ra["track"].between(23, 29), ra["track"] >= 51],
+                                      [8, 1, 2], 0)
+        gcode = np.where(ra["surface"] == "芝", ra["turf_going"], ra["dirt_going"])
+        ra["going"] = pd.Series(gcode, index=ra.index).map(C.GOING)
     lap = pd.DataFrame(res)
     if not lap.empty:
         lap = lap.sort_values("made").drop_duplicates("race_id", keep="last").drop(columns="made")

@@ -59,6 +59,8 @@ uv sync
 uv run python scripts/honmei.py build                                       # 学習用の表（<PROCESSED>/derived/honmei/）
 uv run python scripts/honmei.py train                                       # models/honmei/ に出力
 uv run python scripts/honmei.py backtest                                    # ウォークフォワードの過去の検証
+uv run python scripts/honmei.py evaluate                                    # 既存の preds.parquet から統計評価を算出
+uv run python scripts/honmei.py compare --from 2026-01-01 --to 2026-11-30   # 単勝基本モデルと同条件比較
 uv run python scripts/honmei.py decide 20261206                             # 発走 5 分 45 秒前に判定して台帳に記録（投票はしない）
 uv run python scripts/vote.py --config configs/honmei.yaml preview 20261206
 ```

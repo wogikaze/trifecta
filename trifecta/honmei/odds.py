@@ -30,7 +30,7 @@ def stamp(year: int, race_mmdd: str, mmddhhmm: str) -> datetime:
 
 
 def _records(path: Path, kind: bytes, width: int) -> list[bytes]:
-    return [ln for ln in path.read_bytes().split(b"\r\n") if ln[:2] == kind and len(ln) >= width]
+    return [ln for ln in path.read_bytes().splitlines() if ln[:2] == kind and len(ln) >= width]
 
 
 def _race_id(h: bytes) -> str:
@@ -69,11 +69,11 @@ def parse_quinella(path: Path, close_at: datetime | None = None) -> list[dict]:
 
 
 def _sorted_unique(lines: list[bytes]) -> list[bytes]:
-    """同じ発表が何度も記録されていても 1 つにし、発表時刻・データ区分の順に並べる（当日の 0B30 の記録用）。"""
+    """同じ発表が何度も記録されていても 1 つにし、発表時刻・データ区分・種別の順に並べる（当日の 0B30 の記録用）。"""
     seen = {}
     for ln in lines:
-        seen.setdefault(ln[2:3] + ln[27:35], ln)
-    return [seen[k] for k in sorted(seen, key=lambda k: (k[1:], k[:1]))]
+        seen.setdefault(ln[:3] + ln[27:35], ln)
+    return [seen[k] for k in sorted(seen, key=lambda k: (k[3:], k[2:3], k[:2]))]
 
 
 def win_rows(lines: list[bytes], close_at: datetime | None = None) -> list[dict]:

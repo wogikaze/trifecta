@@ -35,41 +35,50 @@ def starts_of(race_id: pd.Series) -> np.ndarray:
     return np.flatnonzero(race_id.ne(race_id.shift()).to_numpy())
 
 
-def add_p_final(df: pd.DataFrame) -> pd.DataFrame:
-    inv = 1 / df["win_odds"].where(df["win_odds"] > 0)
-    df["p_final"] = inv / inv.groupby(df["race_id"]).transform("sum")
+def add_market_prob(df: pd.DataFrame, odds_col: str, prob_col: str) -> pd.DataFrame:
+    inv = 1 / df[odds_col].where(df[odds_col] > 0)
+    df[prob_col] = inv / inv.groupby(df["race_id"]).transform("sum")
     return df
 
 
-def training_rows(feat: pd.DataFrame, start: str, end: str | pd.Timestamp) -> pd.DataFrame:
-    """start 以上 end 未満で、全頭の確定オッズがそろうレース（取消・除外は特徴量の段階で除いてある）。"""
+def add_p_final(df: pd.DataFrame) -> pd.DataFrame:
+    return add_market_prob(df, "win_odds", "p_final")
+
+
+def training_rows(feat: pd.DataFrame, start: str, end: str | pd.Timestamp, offset: str = "final") -> pd.DataFrame:
+    """start 以上 end 未満で、全頭のオフセット対象オッズがそろうレース（取消・除外は特徴量の段階で除いてある）。"""
+    odds_col = "win_odds" if offset == "final" else "odds_m5"
     tr = feat[(feat["date"] >= start) & (feat["date"] < pd.Timestamp(end))].copy()
-    tr = add_p_final(tr)
-    tr = tr[tr["p_final"].notna().groupby(tr["race_id"]).transform("all")]
+    tr = add_market_prob(tr, odds_col, "p_offset")
+    tr = tr[tr["p_offset"].notna().groupby(tr["race_id"]).transform("all")]
     return tr.sort_values(["date", "race_id", "umaban"], kind="stable").reset_index(drop=True)
 
 
-def train(feat: pd.DataFrame, cfg: dict, end: str | pd.Timestamp, out: Path, log=print) -> dict:
+def train(feat: pd.DataFrame, cfg: dict, end: str | pd.Timestamp, out: Path, log=print, retrain: bool = True) -> dict:
     """end より前のレースで種の数だけ学び、out/honmei_<種>.txt と meta.json を書く。feat は dataset.with_odds の結果。"""
     m = cfg["model"]
+    offset = m.get("offset", "final")
     cols = dataset.feature_list()
-    tr = training_rows(feat, m["train_start"], end)
+    tr = training_rows(feat, m["train_start"], end, offset=offset)
     st = starts_of(tr["race_id"])
-    off = np.log(tr["p_final"].to_numpy())
+    off = np.log(tr["p_offset"].to_numpy())
 
     def objective(preds: np.ndarray, data: lgb.Dataset):
         p = race_softmax(preds + off, st)
         return p - data.get_label(), np.maximum(p * (1 - p), 1e-6)
 
     out.mkdir(parents=True, exist_ok=True)
-    y = tr[LABEL].to_numpy(dtype=float)
-    for seed in m["seeds"]:
-        t0 = time.time()
-        b = lgb.train({**m["params"], "seed": seed, "objective": objective}, lgb.Dataset(tr[cols], label=y),
-                      num_boost_round=m["num_boost_round"])
-        b.save_model(str(out / f"honmei_{seed}.txt"))
-        log(f"学習 種 {seed}: {len(tr):,} 行、{time.time() - t0:.0f} 秒")
-    meta = {"name": cfg["name"], "train_start": m["train_start"], "train_end": str(pd.Timestamp(end).date()),
+    todo = [seed for seed in m["seeds"] if retrain or not (out / f"honmei_{seed}.txt").exists()]
+    if todo:
+        y = tr[LABEL].to_numpy(dtype=float)
+        dtrain = lgb.Dataset(tr[cols], label=y, free_raw_data=False).construct()
+        for seed in todo:
+            t0 = time.time()
+            b = lgb.train({**m["params"], "seed": seed, "objective": objective}, dtrain,
+                          num_boost_round=m["num_boost_round"])
+            b.save_model(str(out / f"honmei_{seed}.txt"))
+            log(f"学習 種 {seed}: {len(tr):,} 行、{time.time() - t0:.0f} 秒")
+    meta = {"name": cfg["name"], "offset": offset, "train_start": m["train_start"], "train_end": str(pd.Timestamp(end).date()),
             "rows": int(len(tr)), "races": int(tr["race_id"].nunique()), "last_date": f"{tr['date'].max():%Y-%m-%d}",
             "seeds": m["seeds"], "features": cols, "trained_at": datetime.now().isoformat(timespec="seconds")}
     (out / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
