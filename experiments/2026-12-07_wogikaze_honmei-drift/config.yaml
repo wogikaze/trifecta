@@ -1,0 +1,37 @@
+experiment: honmei-drift
+issue: 7
+related_issue: 6
+base_config: configs/honmei.yaml
+
+data:
+  preds_final: /home/wogikaze/trifecta-data/processed/jra-van/derived/honmei/backtest/preds.parquet
+  preds_m5_2021: /home/wogikaze/trifecta-data/scratch/honmei_ablations/ab_offset_m5_2021.parquet
+  preds_m5_202407: /home/wogikaze/trifecta-data/scratch/honmei_ablations/ab_offset_m5_202407.parquet
+
+split:
+  dev: ["2021-01-01", "2025-12-31"]
+  holdout: ["2026-01-01", "2026-11-30"]
+
+drift_fit:
+  window_years: 2
+  edge_clip: [-1.0, 1.5]
+  ridge_l2: 1.0
+  trend_modes: [true, false]
+
+candidates:
+  odds_lo: 3.0
+  odds_hi: 10.0
+  baseline_ev_ge: 1.20
+  filter_ev_adj_thresholds: [1.00, 1.05, 1.10, 1.15, 1.20]
+  replace_ev_adj_thresholds: [1.05, 1.10, 1.15, 1.20, 1.25]
+  m5_ev_adj_thresholds: [1.05, 1.10, 1.15, 1.20, 1.25]
+
+evaluation:
+  n_boot: 10000
+  seed: 0
+  win_takeout: 0.20
+  start_bank_yen: 30000
+  race_limit_yen: 3000
+  day_limit_yen: 25000
+  stake_frac: 0.2036
+  unit_yen: 100
