@@ -30,6 +30,18 @@ BOOK = paths.STATE / "vote_book.sqlite3"
 LEDGER = paths.STATE / "ledger"
 
 
+def setup(cfg: dict):
+    """設定ごとの賭け金の決まりと台帳の場所。configs に state: {ledger, vote_book} があればそれを使う（単勝本命モデルは別の台帳）。"""
+    global BOOK, LEDGER
+    st = cfg.get("state", {})
+    BOOK = paths.STATE / st.get("vote_book", "vote_book.sqlite3")
+    LEDGER = paths.STATE / st.get("ledger", "ledger")
+    if "wfk" in cfg.get("policy", {}):
+        return K.WFKSpec.from_cfg(cfg)
+    from trifecta.honmei.policy import Stake
+    return Stake.from_cfg(cfg)
+
+
 class Schedule:
     """出走表（0B15）から取得した race_key と発走時刻の対応表。最新ファイルが更新されたときのみ再読み込みする。"""
 
@@ -49,7 +61,7 @@ class Schedule:
 
 def cmd_preview(a, spec) -> None:
     sched = Schedule()
-    report = B.proposals(a.date, LEDGER, sched(a.date))
+    report = B.proposals(a.date, LEDGER, sched(a.date), **B.policy_kw(spec))
     with B.open_book(BOOK) as connection:
         B.init_book(connection)
         st = B.balance_state(connection, a.date)
@@ -57,9 +69,7 @@ def cmd_preview(a, spec) -> None:
     room = spec.start_loss_limit + st["settled_pnl_yen"] - st["unreconciled_yen"]
     for race in report["races"]:
         try:
-            stakes = K.race_stakes(spec, [t["p"] for t in race["tickets"]], [t["p_10"] for t in race["tickets"]],
-                                   [t["odds"] for t in race["tickets"]], room=room,
-                                   spent_today=st["reserved_or_spent_today_yen"], n_remaining=race.get("n_remaining", 0))
+            stakes = B.race_stakes(spec, race["tickets"], room, st["reserved_or_spent_today_yen"], race.get("n_remaining", 0))
             for t, s in zip(race["tickets"], stakes):
                 t["yen_wfk_now"] = int(s)
         except ValueError as exc:
@@ -113,7 +123,7 @@ def main() -> None:
         if name == "run":
             s.add_argument("--unattended", action="store_true", help="事前承認済みの設定で対話入力なしに自動投票を起動する")
     a = ap.parse_args()
-    spec = K.WFKSpec.from_cfg(C.load(a.config))
+    spec = setup(C.load(a.config))
     try:
         {"preview": cmd_preview, "reconcile": cmd_reconcile, "check": cmd_check, "run": cmd_run}[a.cmd](a, spec)
     except KeyboardInterrupt:

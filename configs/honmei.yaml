@@ -1,0 +1,96 @@
+# 単勝本命モデル（honmei）
+# 確定単勝オッズの市場確率をオフセットにしたレース内ソフトマックス LightGBM で、市場との差分 f を学習する単勝戦略。
+# 判断は締切 6 分前の発表（発走 5 分 45 秒前に取得）の単勝オッズ。説明は docs/honmei.md。
+#
+# 処理の流れ:
+#   1. 特徴量（trifecta/honmei/features.py）: 前日までの成績・調教・血統・Elo・展開予想など 222 列（オッズは前走以前のものだけ）
+#      + 6 分前までの単勝オッズと動き 6 列 + 馬連オッズから見た 2 着以内の確率 3 列 = 231 列
+#   2. 学習（trifecta/honmei/model.py）: race_softmax(f + log p_final) で f だけを学ぶ。乱数の種 4 本の平均
+#   3. 判断（trifecta/honmei/policy.py）: p = softmax(log p_m5 + f)、見込み = p ÷ p_m5 × 0.8。6 分前 3〜10 倍 × 見込み 1.2 以上
+#   4. 金額（policy.Stake）: 1 点 = stake_frac × max(元の資金, 今の資金) × ケリー比 (見込み − 1) ÷ (O − 1)（O = 6 分前のオッズ）
+#      を 100 円単位に四捨五入（最低 100 円）。元の資金 = limits.start_loss_yen、今の資金 = 元の資金 + 精算済み損益 − 未確定の投票額
+
+name: honmei
+title: 単勝本命モデル
+
+# 特徴量を作る期間（この日より前の成績は無いものとして扱う。移植元の成績データの始まり）
+history_from: "2010-01-01"
+
+# クッション値・含水率（JV-Data に無い）。race_id・umaban・cushion・moisture の CSV。無ければ欠損のまま作る
+track_csv: null
+
+# 展開予想（features.add_position_pred）
+position_pred:
+  first_year: 2011
+  train_end: "2024-07-01"            # これより後のレースの結果は展開予想の学習に使わない
+  params: {n_estimators: 300, learning_rate: 0.05, num_leaves: 63, min_child_samples: 200, verbose: -1,
+           deterministic: true, force_col_wise: true, num_threads: 4, seed: 0}
+
+# 負けて強し（surprise.py）
+surprise:
+  train_start: "2011-01-01"
+  first_year: 2012
+  train_end: "2024-07-01"            # 2025 年以降は 2024-06 末までで学んだモデルで予想する
+  n_sim: 3000
+  params: {objective: binary, learning_rate: 0.03, num_leaves: 31, min_child_samples: 400, n_estimators: 1000,
+           deterministic: true, force_row_wise: true, seed: 42, verbose: -1}
+  segments:                          # 乱数の区間（移植元と同じ切り方）
+    - {from: "2012-01-01", to: "2024-07-01", seed: 0}
+    - {from: "2024-07-01", to: "2026-01-01", seed: 1}
+    - {from: "2026-01-01", to: "2027-01-01", seed: 2}
+    - {from: "2027-01-01", to: "2028-01-01", seed: 3}
+
+model:
+  train_start: "2011-01-01"
+  seeds: [42, 7, 13, 21]
+  num_boost_round: 1000
+  params: {learning_rate: 0.03, num_leaves: 31, min_child_samples: 1600, feature_fraction: 0.5, lambda_l2: 30.0,
+           deterministic: true, force_row_wise: true, verbose: -1}
+
+decision:
+  seconds_before: 345                # 発走 5 分 45 秒前から判断を始める（6 分前の発表の直後）
+  give_up_seconds_before: 240        # 6 分前の発表がまだ記録されていなければ待ち、発走 4 分前で見送る
+  latency_sec: 5                     # captured_at <= 判断時刻 - latency の記録だけを使う
+  # 「6 分前のオッズ」= 発走 5 分前以前に発表された最後の中間オッズ（odds._pick の m5）
+  feature_refresh_min: 30            # 馬体重・馬場・天候の速報を当てはめた特徴量を作り直す間隔（分）
+
+policy:
+  odds_lo: 3.0                       # 6 分前のオッズ 3 倍以上
+  odds_hi: 10.0                      # 10 倍未満
+  shrink: 0.8                        # 見込み = p ÷ p_m5 × 0.8（確定までにオッズが下がる分の目安）
+  ev_ge: 1.2                         # 見込み 1.2 以上
+  stake_frac: 0.2036                 # 1 点 = 資金 × 0.2036 × ケリー比
+  unit_yen: 100
+
+state:                               # <TRIFECTA_STATE> の中の置き場所（単勝基本モデルとは別の台帳）
+  ledger: ledger_honmei
+  ledger_retro: ledger_honmei_retro
+  vote_book: vote_book_honmei.sqlite3
+
+limits:                              # 実投票の安全上限。変更する場合は事前に decision Issue で合意する
+  race_yen: 3000
+  day_yen: 25000
+  start_loss_yen: 30000              # 開始時点からの累計赤字上限（= 元の資金。金額の基準にも使う）
+
+backtest:
+  win_takeout: 0.20
+  # ウォークフォワード: 各期間の始まりより前のレースで学び直す（移植元の検証と同じ切り方）
+  periods:
+    - ["2014-01-01", "2015-01-01"]
+    - ["2015-01-01", "2016-01-01"]
+    - ["2016-01-01", "2017-01-01"]
+    - ["2017-01-01", "2018-01-01"]
+    - ["2018-01-01", "2019-01-01"]
+    - ["2019-01-01", "2020-01-01"]
+    - ["2020-01-01", "2021-01-01"]
+    - ["2021-01-01", "2021-07-01"]
+    - ["2021-07-01", "2022-01-01"]
+    - ["2022-01-01", "2022-07-01"]
+    - ["2022-07-01", "2023-01-01"]
+    - ["2023-01-01", "2023-07-01"]
+    - ["2023-07-01", "2024-01-01"]
+    - ["2024-01-01", "2024-07-01"]
+    - ["2024-07-01", "2025-01-01"]
+    - ["2025-01-01", "2025-07-01"]
+    - ["2025-07-01", "2026-01-01"]
+    - ["2026-01-01", "2026-09-14"]

@@ -138,7 +138,7 @@ def check_pending(book: Path, history, records, now: datetime) -> None:
 
 def run_once(api: Ipatgo, ledger_root: Path, book: Path, spec: K.WFKSpec, schedule, now: datetime) -> None:
     day = now.strftime("%Y%m%d")
-    report = B.proposals(day, ledger_root, schedule(day))
+    report = B.proposals(day, ledger_root, schedule(day), **B.policy_kw(spec))
     pending = pending_orders(book)
     if any(not receipt or not race.startswith(day) for race, _, receipt in pending):
         check_pending(book, ([], []), pending, now)

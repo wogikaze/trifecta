@@ -44,14 +44,15 @@ def init_book(connection) -> None:
         race_key TEXT PRIMARY KEY, tickets TEXT NOT NULL, receipt_id TEXT)""")
 
 
-def proposals(day: str, ledger_root: Path, schedule: dict[str, object] | None = None, mode: str = "live") -> dict:
-    """当日の判定台帳から WFN 選定馬を読み込み、レースごとの tickets（馬番、WFN 基準額、p、p_10、オッズ、EV）にまとめる。"""
+def proposals(day: str, ledger_root: Path, schedule: dict[str, object] | None = None, mode: str = "live",
+              policy_id: str = W.POLICY_ID) -> dict:
+    """当日の判定台帳から選定馬（policy_id の買い目）を読み込み、レースごとの tickets（馬番、基準額、p、p_10、オッズ、EV）にまとめる。"""
     folder = Path(ledger_root) / day / "bets"
     frames = []
     for path in folder.glob(f"{day}*_N*.parquet"):
         frame = pl.read_parquet(path)
         if frame.height:
-            frames.append(frame.filter((pl.col("policy_id") == W.POLICY_ID) & (pl.col("bet_type") == "win")
+            frames.append(frame.filter((pl.col("policy_id") == policy_id) & (pl.col("bet_type") == "win")
                                        & (pl.col("mode") == mode)))
     bets = pl.concat(frames, how="diagonal_relaxed") if frames else pl.DataFrame()
     races = []
@@ -97,12 +98,24 @@ def limit_reason(stake: float, spent_today: float, spec: K.WFKSpec) -> str | Non
     return None
 
 
-def size_tickets(race: dict, rows: list[tuple], spec: K.WFKSpec, room: float, spent: float) -> list[tuple]:
-    """(race_key, 馬番) のリストに WFK の賭け金を付与し、(race_key, 馬番, 円) のリストを返す（0 円の馬は除外）。"""
+def policy_kw(spec) -> dict:
+    """proposals に渡す policy_id（WFKSpec は WFN、それ以外は spec.policy_id）。"""
+    return {} if isinstance(spec, K.WFKSpec) else {"policy_id": spec.policy_id}
+
+
+def race_stakes(spec, tickets: list[dict], room: float, spent: float, n_remaining: int) -> list[float]:
+    """1 レースの tickets の賭け金。spec が WFKSpec なら WFK、それ以外（単勝本命モデルの honmei.policy.Stake など）は spec.race_stakes(見込み, オッズ)。"""
+    if isinstance(spec, K.WFKSpec):
+        return list(K.race_stakes(spec, [t["p"] for t in tickets], [t["p_10"] for t in tickets], [t["odds"] for t in tickets],
+                                  room=room, spent_today=spent, n_remaining=n_remaining))
+    return list(spec.race_stakes([t["ev"] for t in tickets], [t["odds"] for t in tickets], room=room, spent_today=spent))
+
+
+def size_tickets(race: dict, rows: list[tuple], spec, room: float, spent: float) -> list[tuple]:
+    """(race_key, 馬番) のリストに賭け金を付与し、(race_key, 馬番, 円) のリストを返す（0 円の馬は除外）。"""
     by_horse = {t["horse"]: t for t in race["tickets"]}
     chosen = [by_horse[h] for _, h in rows]
-    stakes = K.race_stakes(spec, [t["p"] for t in chosen], [t["p_10"] for t in chosen], [t["odds"] for t in chosen],
-                           room=room, spent_today=spent, n_remaining=race.get("n_remaining", 0))
+    stakes = race_stakes(spec, chosen, room, spent, race.get("n_remaining", 0))
     return [(k, h, int(s)) for (k, h), s in zip(rows, stakes) if s > 0]
 
 
