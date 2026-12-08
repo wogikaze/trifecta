@@ -39,3 +39,37 @@ def test_output_overwrite_refused(tmp_path):
     )
     assert result.returncode != 0
     assert target.read_text() == "sentinel"
+
+
+def test_prediction_missing_inputs_fail(tmp_path):
+    features = tmp_path / "features.parquet"
+    features.write_bytes(b"dummy")
+    inputs = tmp_path / "inputs"
+    inputs.mkdir()
+    output = tmp_path / "predictions.json"
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "predict_offline.py"),
+            "--input-root",
+            str(inputs),
+            "--features",
+            str(features),
+            "--output",
+            str(output),
+        ],
+        capture_output=True,
+    )
+    assert result.returncode != 0
+    assert not output.exists()
+
+
+def test_export_missing_inputs_no_copy(tmp_path):
+    inputs = tmp_path / "inputs"
+    inputs.mkdir()
+    output = tmp_path / "model"
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "export_inputs.py"), "--input-root", str(inputs), "--output-dir", str(output)], capture_output=True
+    )
+    assert result.returncode != 0
+    assert not output.exists()

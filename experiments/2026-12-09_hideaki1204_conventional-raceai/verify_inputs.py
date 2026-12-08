@@ -15,6 +15,7 @@ def main():
             "input_contract.json",
             "market_input_contract.json",
             "smoke_bundle_contract.json",
+            "prediction_input_contract.json",
         ],
         default="input_contract.json",
     )

@@ -77,8 +77,9 @@ def bind(p):
 
 
 def verify(b):
-    p = R / b["path"]
-    assert sha(p).lower() == b["sha256"].lower(), p
+    p = (R / b["path"].replace(chr(92), "/")).resolve()
+    if not p.is_relative_to(R.resolve()) or sha(p).lower() != b["sha256"].lower():
+        raise ValueError(f"Artifact path or hash mismatch: {p}")
     return p
 
 

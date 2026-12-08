@@ -1,0 +1,93 @@
+{
+  "scope": "frozen offline pool_all inference; no market adjustment, no prospective certification",
+  "inputs": [
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/actor_context.txt",
+      "sha256": "d99656d461fbf9225e9c8206e427154fdcc93d38eeec2dfac3f5f90418c0634c"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/actor_context_encoding.json",
+      "sha256": "e08869ad76c2b2fdcf01c0655e5e8564c407757f0c94d2deb8936c317bfc070d"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/deepsets.pt",
+      "sha256": "b581aa00c990965bb95a86738c3fc496283642728c4c8546a62a2475cf17611d"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/deepsets_prep.joblib",
+      "sha256": "7459496e55ebcf68b4a3ccbe3244c3ea2bd8c20d418dc821f64f1a4fcea944cd"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/expanded_rank.txt",
+      "sha256": "a08ce17fd8a0136f8a113bc9fc7ba87c89f6dd83b21d652f9479a5813e92ab91"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/expanded_rank_encoding.json",
+      "sha256": "3dbd539d77b293e7106a4845bb295635b48201144f912339023835d497ee23b0"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/field_context.txt",
+      "sha256": "4ba7698ddc17af4d16a404849eb29f226fff35ab7c291f15b3861da6e8392aec"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/field_context_encoding.json",
+      "sha256": "e08869ad76c2b2fdcf01c0655e5e8564c407757f0c94d2deb8936c317bfc070d"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/hierarchy.json",
+      "sha256": "bd74bc0e57193d31244b0a33c675a626112a66b4d185a75d54fde38969709552"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/hierarchy_initial_state.json",
+      "sha256": "5bb76aa57b143ca1ea8cc7eb057bf0660c81b7b964108f664107547319d66ea4"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/manifest.json",
+      "sha256": "ade15d10548fdaf26b4811b265c3555fc891d789836041c6c448030b4ea12434"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/meta_skill.joblib",
+      "sha256": "8d86afab854edf4025aee445c011bea58142ff1cccfa1f0d7f4bb994b8719158"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/ordered_rank.txt",
+      "sha256": "8415a40c3e11308f4814de00bae6b5f52273d00cf34dea21748d15f5f9401247"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/ordered_rank_encoding.json",
+      "sha256": "e08869ad76c2b2fdcf01c0655e5e8564c407757f0c94d2deb8936c317bfc070d"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/pace_rank.txt",
+      "sha256": "0b983443684ea71376eb454846952c9aae571db12e14c5bcec64fff96a828894"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/pace_rank_encoding.json",
+      "sha256": "e08869ad76c2b2fdcf01c0655e5e8564c407757f0c94d2deb8936c317bfc070d"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/race_softmax.txt",
+      "sha256": "cf8fec45356cd6e846f2eb762aee5fb0a874e37bc7327542b0a2e112b15196d3"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/race_softmax_encoding.json",
+      "sha256": "e08869ad76c2b2fdcf01c0655e5e8564c407757f0c94d2deb8936c317bfc070d"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/rank_aux.txt",
+      "sha256": "b1462ebb9fd8ceecd2f750dfca800df2fd27f2f2fe91df61892b8e160834eddd"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/rank_aux_encoding.json",
+      "sha256": "e08869ad76c2b2fdcf01c0655e5e8564c407757f0c94d2deb8936c317bfc070d"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/transition.txt",
+      "sha256": "aa39c2c99fcad0a5edc98f3ab152cf907276c73422a3fab0c8a0991608a26a76"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/forward_bundle_v1/transition_encoding.json",
+      "sha256": "e08869ad76c2b2fdcf01c0655e5e8564c407757f0c94d2deb8936c317bfc070d"
+    }
+  ]
+}
