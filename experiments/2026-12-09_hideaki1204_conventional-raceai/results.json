@@ -1,0 +1,26 @@
+{
+  "status": "historical_saved_oof_replay",
+  "metrics": {
+    "races": 32479,
+    "hits": 9741,
+    "top1": 0.29991686936174144,
+    "nll": 2.0640992470208586,
+    "brier": 0.8219166374754504
+  },
+  "baseline": {
+    "races": 32479,
+    "hits": 9524,
+    "top1": 0.2932356291757751,
+    "nll": 2.0842873782865285,
+    "brier": 0.826497286387999
+  },
+  "data_version": "frozen historical folds 3-11",
+  "seed": 42,
+  "git_hash": null,
+  "limitations": [
+    "not fresh training",
+    "previously exposed folds",
+    "Intentional T-6 policy; not a T-10 benchmark"
+  ],
+  "prediction_cutoff_minutes": 6
+}
