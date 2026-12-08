@@ -1,0 +1,61 @@
+{
+  "scope": "historical prepared-input pool_all refit and final export; no old weights or production pointers",
+  "inputs": [
+    {
+      "path": "data/curated/jra_results_v3/corrected_results.parquet",
+      "sha256": "896c9ff358a2ca7ed06f6889bbac99abaf0cbb7e88e718e4cef9c890d517b7b7"
+    },
+    {
+      "path": "data/features/jra79/features.parquet",
+      "sha256": "ef8b4a282d7e3a970fca79f809a322535810dd0eaab60c7a98f015728c72fa5b"
+    },
+    {
+      "path": "models/research_baseline79/model_manifest.json",
+      "sha256": "ae48a8030b71551dc08ae15d13409a7a50341f63800ef4e4cc2fe409023ab8fb"
+    },
+    {
+      "path": "research/active/conventional_ability_variation_stage2/inputs.parquet",
+      "sha256": "dfe1332d09e222d47fa289de422d60c7a9219bcbb75d5b7594916f1409342f40"
+    },
+    {
+      "path": "research/active/conventional_actor_context_v1/actor_features.parquet",
+      "sha256": "0b84e68f9e2331cd9ebcf0b1cb9bda7482a2c9972c6e6cea90c4a5c64a0889ff"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/experiment.json",
+      "sha256": "b0848b7212c0584d141a3d80c18eb6988aa7720a03b191ade9581c3a3806fdad"
+    },
+    {
+      "path": "research/active/conventional_condition_transition_v1/features.parquet",
+      "sha256": "3997fddd47c7702cbf6fb074a0234ef5a85f365688b4ab567554ff27cf8d99b3"
+    },
+    {
+      "path": "research/active/conventional_field_context_v1/field_features.parquet",
+      "sha256": "5d004aa0a30e6ad17deeea7c7051dfaca6d52c8f4ca8d288a5fae0c92789b6ee"
+    },
+    {
+      "path": "research/active/conventional_hierarchical_actors_v1/metrics.json",
+      "sha256": "dbc45b87d4b94dc4355e6f4b207e9b2795892f1fa841ea09b3f53e98c22d0fbc"
+    },
+    {
+      "path": "research/active/conventional_lap_pace_v1/pace_features.parquet",
+      "sha256": "97a66fe267915e0f089c91635dbd0b5b231c4a91a7477732e94e185c0dd7befe"
+    },
+    {
+      "path": "research/active/conventional_ordered_history_v1/sequence_features.parquet",
+      "sha256": "2de190c0beb10c473dac88a304d68a4b6dcf4ffb5287b8cd5e6ea2c571798ced"
+    },
+    {
+      "path": "research/active/conventional_rank_extension_v1/experiment.json",
+      "sha256": "1b62db1a12d927ffd85c89d72052e3dcd04486a584f957242936a45445c8c994"
+    },
+    {
+      "path": "research/active/conventional_stage4_joint_v1/win_predictions.parquet",
+      "sha256": "a4f81300ada152cfba32c123467a2f36ed1f596eeb5083797a72832de4a33115"
+    },
+    {
+      "path": "research/active/conventional_training_population_v1/extra_features79.parquet",
+      "sha256": "2b46bc79dcf9291c5f4ea30582c5128f6d090e1f760c7053b534e9b38d58b5a6"
+    }
+  ]
+}

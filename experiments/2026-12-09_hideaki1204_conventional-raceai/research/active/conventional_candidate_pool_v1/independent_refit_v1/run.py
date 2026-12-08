@@ -109,23 +109,19 @@ def record(state, phase, **extra):
     print(phase, extra, flush=True)
 
 
-def main():
+def main(pilot=False):
     assert not (D / "experiment.json").exists(), "fresh build only; do not overwrite"
     torch.set_num_threads(2)
     assert torch.cuda.is_available()
     orig = read(P / "experiment.json")
     manifest = read(s.M)
     rp = read(B / "conventional_rank_extension_v1/experiment.json")["rank_parameters"]
-    featurepaths = {
-        n: B / ("conventional_" + folder + "_v1") / file
-        for n, (folder, file) in e.COMP.items()
-    }
+    featurepaths = {n: B / ("conventional_" + folder + "_v1") / file for n, (folder, file) in e.COMP.items()}
     # Freeze the original source hashes for non-prediction feature inputs.
     recipepaths = [
         s.F,
         s.V,
         s.M,
-        s.O,
         B / "conventional_stage4_joint_v1/win_predictions.parquet",
         *featurepaths.values(),
         B / "conventional_ability_variation_stage2/inputs.parquet",
@@ -157,22 +153,22 @@ def main():
         ]
     )
     sources = {str(p.relative_to(R)): sha(p) for p in paths}
+    original_sources = {k.replace(chr(92), "/"): v for k, v in orig["sources"].items()}
     for p in recipepaths:
         k = str(p.relative_to(R))
         # Source may be absent from pool manifest for a key-only reference; bind current bytes anyway.
-        if k in orig["sources"]:
-            assert sources[k] == orig["sources"][k], k
+        if p.relative_to(R).as_posix() in original_sources:
+            assert sources[k] == original_sources[p.relative_to(R).as_posix()], k
     protected = {
         str(p.relative_to(R)): sha(p)
-        for p in s.PTR
-        + [P / "decision.md", P / "verification.json", P / "predictions.parquet"]
+        for p in [P / "experiment.json", B / "conventional_rank_extension_v1/experiment.json", hier.O / "metrics.json"]
     }
     cfg = {
         "status": "RUNNING",
         "sources": sources,
         "protected": protected,
         "old_prediction_values_used": False,
-        "fold_keys_only": str(s.O.relative_to(R)),
+        "fold_keys_only": "research/active/conventional_stage4_joint_v1/win_predictions.parquet",
         "folds": list(range(1, 12)),
         "eval_folds": list(range(3, 12)),
         "seed": 42,
@@ -233,23 +229,20 @@ def main():
         and a.loc[a.outer_fold.ge(3), "race_id"].nunique() == 32479
         and a.outer_fold.ge(3).sum() == 458339
     )
-    # Expanded rank uses the original, separately qualified extra population, NOT pedigree recovery.
-    ex = s.keys(pd.read_parquet(featurepaths["expanded_rank"])).merge(
-        v, on=K + ["race_date"], validate="one_to_one"
-    )
-    assert (
-        len(ex) == 82611
-        and ex.started.all()
-        and ex.race_kind.eq("FLAT").all()
-        and set(ex.race_id).isdisjoint(a.race_id)
-    )
-    ex["num"] = ex.umaban.astype(int)
-    ex["y"] = ex.finish_position.eq(1).astype(int)
-    both = sort(pd.concat([a.drop(columns=cols[-10:]), ex], ignore_index=True))
-    assert len(both) == 874797
-    assert s.actor_features(hist, both) == cols[-10:]
-    del ex, f, v, hist
-    gc.collect()
+    if not pilot:
+        # Expanded rank uses the original, separately qualified extra population, NOT pedigree recovery.
+        ex = s.keys(pd.read_parquet(featurepaths["expanded_rank"])).merge(v, on=K + ["race_date"], validate="one_to_one")
+        assert len(ex) == 82611 and ex.started.all() and ex.race_kind.eq("FLAT").all() and set(ex.race_id).isdisjoint(a.race_id)
+        ex["num"] = ex.umaban.astype(int)
+        ex["y"] = ex.finish_position.eq(1).astype(int)
+        both = sort(pd.concat([a.drop(columns=cols[-10:]), ex], ignore_index=True))
+        assert len(both) == 874797
+        assert s.actor_features(hist, both) == cols[-10:]
+        del ex, f, v, hist
+        gc.collect()
+    else:
+        del f, v, hist
+        gc.collect()
     # Base softmax and all rank variants; fit each feature block once per fold.
     blocks = {}
     for fold in range(1, 12):
@@ -268,9 +261,7 @@ def main():
                 "outer_fold",
             ]
         ].copy()
-        z["race_softmax"] = s.fit(
-            tr, te, cols, cats, manifest["parameters"], "race_softmax"
-        )
+        z["race_softmax"] = s.fit(tr, te, cols, cats, manifest["parameters"], "race_softmax")
         z["rank_raw"] = v3.fit_rank(tr, te, cols, cats, rp)
         blocks[fold] = z
         digest = emit(f"base_{fold:02}.parquet", z)
@@ -285,6 +276,11 @@ def main():
             sha256=digest,
         )
         del tr, te
+        if pilot:
+            cfg["status"] = "PILOT_ONLY"
+            save("experiment.json", cfg)
+            record(prog, "PILOT_COMPLETE", status="PILOT_ONLY", fold=fold)
+            return
     prior = []
     cal = {}
     for fold, z in blocks.items():
@@ -315,9 +311,7 @@ def main():
             assert tr.race_date.max() < te.race_date.min()
             raw = v3.fit_rank(tr, te, newcols, cats, rp)
             w = cal[fold]
-            z[name] = s.soft(
-                w[0] * np.log(z.race_softmax.to_numpy()) + w[1] * raw, s.layout(z)
-            )
+            z[name] = s.soft(w[0] * np.log(z.race_softmax.to_numpy()) + w[1] * raw, s.layout(z))
             q = z[K + [name]].copy()
             q["raw"] = raw
             digest = emit(f"{name}_{fold:02}.parquet", q)
@@ -402,19 +396,12 @@ def main():
         del model, cache, test, prep, tr, te, block
         torch.cuda.empty_cache()
         gc.collect()
-    fresh = fresh.merge(
-        pd.concat(ds, ignore_index=True), on=K + ["outer_fold"], validate="one_to_one"
-    )
+    fresh = fresh.merge(pd.concat(ds, ignore_index=True), on=K + ["outer_fold"], validate="one_to_one")
     z = skill.belief_features(
         a.assign(field_size=a.groupby("race_id").race_id.transform("size")),
         lambda x: print("SKILL", x, flush=True),
     )
-    assert (
-        len(z) == len(a)
-        and z.loc[z[skill.ASOF].notna(), skill.ASOF]
-        .lt(z.loc[z[skill.ASOF].notna(), "race_date"])
-        .all()
-    )
+    assert len(z) == len(a) and z.loc[z[skill.ASOF].notna(), skill.ASOF].lt(z.loc[z[skill.ASOF].notna(), "race_date"]).all()
     emit("skill_features_fresh.parquet", z)
     p = sort(fresh.merge(z, on=K + ["race_date"], validate="one_to_one"))
     p["field_size"] = p.groupby("race_id").race_id.transform("size")
@@ -455,9 +442,7 @@ def main():
         validate="one_to_one",
     ).rename(columns={"class_change_from_previous": "class_shift"})
     ha = ha.merge(
-        h.load(
-            B / "conventional_ability_variation_stage2/inputs.parquet", K + ["is_turf"]
-        ),
+        h.load(B / "conventional_ability_variation_stage2/inputs.parquet", K + ["is_turf"]),
         on=K,
         validate="one_to_one",
     )
@@ -475,9 +460,7 @@ def main():
         on=K,
         validate="one_to_one",
     )
-    ha["pace_proxy"] = ha.groupby("race_id").pace_opponents_prior_early_z.transform(
-        "mean"
-    )
+    ha["pace_proxy"] = ha.groupby("race_id").pace_opponents_prior_early_z.transform("mean")
     ha = ha.sort_values(["date", "race_id", "num"]).reset_index(drop=True)
     yy = ha[["rank_error", "win_error"]].to_numpy(float)
     groups = list(hier.PRIOR)
@@ -513,9 +496,7 @@ def main():
                 extra.append(dest)
     hc = h.CONTROL + h.HISTORY + hier.CONTEXT + statecols + extra
     # Validate frozen column contract without using old forecast values.
-    oldcols = read(hier.O / "metrics.json")["folds"][0]["fits"]["crossed_context"][
-        "columns"
-    ]
+    oldcols = read(hier.O / "metrics.json")["folds"][0]["fits"]["crossed_context"]["columns"]
     assert hc == oldcols
     ha["crossed_context"] = ha.fixed
     for fold in range(4, 12):
@@ -539,9 +520,7 @@ def main():
     assert len(p) == 458339 and p.race_id.nunique() == 32479
     # Full historical scores only after all new forecasts are frozen.
     path = D / "fresh_predictions.parquet"
-    p[K + ["outer_fold", "date", "num", "y"] + pool.COMP + ["pool_all"]].to_parquet(
-        path, index=False
-    )
+    p[K + ["outer_fold", "date", "num", "y"] + pool.COMP + ["pool_all"]].to_parquet(path, index=False)
     p = pd.read_parquet(path)
     b = scores(p, "fixed")
     m = scores(p, "pool_all")
@@ -555,10 +534,7 @@ def main():
         "nll": 100 * (1 - m["nll"] / fixedref["nll"]) >= 0.500,
         "brier": m["brier"] <= fixedref["brier"],
     }
-    byfold = {
-        str(i): {n: scores(t, n) for n in ["fixed", "pool_all"]}
-        for i, t in p.groupby("outer_fold")
-    }
+    byfold = {str(i): {n: scores(t, n) for n in ["fixed", "pool_all"]} for i, t in p.groupby("outer_fold")}
     stable = sum(x["pool_all"]["hits"] >= x["fixed"]["hits"] for x in byfold.values())
     assert all(sha(R / k) == v for k, v in {**sources, **protected}.items())
     result = {
@@ -591,6 +567,30 @@ def main():
     print(json.dumps(result), flush=True)
 
 
+def preflight():
+    import pyarrow.parquet as pq
+
+    s.test_objective()
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA required for the original DeepSets recipe")
+    print(
+        json.dumps(
+            {
+                "status": "REFIT_PREFLIGHT_OK",
+                "feature_rows": pq.ParquetFile(s.F).metadata.num_rows,
+                "result_rows": pq.ParquetFile(s.V).metadata.num_rows,
+                "device": torch.cuda.get_device_name(0),
+            }
+        ),
+        flush=True,
+    )
+
+
 if __name__ == "__main__":
     with threadpool_limits(limits=2):
-        main()
+        if sys.argv[1:] == ["--check"]:
+            preflight()
+        elif sys.argv[1:] in ([], ["--pilot"]):
+            main(pilot=sys.argv[1:] == ["--pilot"])
+        else:
+            raise SystemExit("Use --check, --pilot or no arguments")

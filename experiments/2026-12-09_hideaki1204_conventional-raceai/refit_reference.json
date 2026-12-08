@@ -1,0 +1,47 @@
+{
+  "scope": "historical prepared-input pool_all refit; prior_first excluded",
+  "seed": 42,
+  "epochs": 25,
+  "training_folds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11
+  ],
+  "evaluation_folds": [
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11
+  ],
+  "fold1_reference_sha256": "4e117cea5e6d68a33eb21f0a6a10caeede5c08e5075d74cc7503d843a315803c",
+  "fold1_train_rows": 226585,
+  "fold1_test_rows": 52845,
+  "fold1_test_races": 3593,
+  "historical_fixed": {
+    "races": 32479,
+    "hits": 9378,
+    "top1": 0.2887404168847563,
+    "nll": 2.0989797790488365,
+    "brier": 0.8302048236676614
+  },
+  "historical_pool_all": {
+    "races": 32479,
+    "hits": 9524,
+    "top1": 0.2932356291757751,
+    "nll": 2.0842873782865285,
+    "brier": 0.826497286387999
+  }
+}

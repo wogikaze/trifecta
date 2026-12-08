@@ -53,11 +53,7 @@ def save(n, x):
 
 
 def encoding(a, cols, cats):
-    return {
-        c: {v: i for i, v in enumerate(sorted(a[c].fillna("").astype(str).unique()))}
-        for c in cols
-        if c in cats
-    }
+    return {c: {v: i for i, v in enumerate(sorted(a[c].fillna("").astype(str).unique()))} for c in cols if c in cats}
 
 
 def matrix(a, cols, enc):
@@ -124,15 +120,8 @@ def terminal_hierarchy(a, groups, obs, state, support):
                 count,
             )
         }
-    latest = (
-        a.sort_values(["date", "race_id", "num"])
-        .groupby("horse_id", sort=False)
-        .tail(5)
-    )
-    hist = {
-        str(k): z[["rank_error", "win_error"]].to_numpy().tolist()
-        for k, z in latest.groupby("horse_id", sort=False)
-    }
+    latest = a.sort_values(["date", "race_id", "num"]).groupby("horse_id", sort=False).tail(5)
+    hist = {str(k): z[["rank_error", "win_error"]].to_numpy().tolist() for k, z in latest.groupby("horse_id", sort=False)}
     return {"asof": "2026-08-16", "crossed": out, "horse_errors": hist}
 
 
@@ -141,10 +130,7 @@ def main():
     torch.set_num_threads(2)
     original = read(I / "experiment.json")
     m = read(I / "metrics.json")
-    assert (
-        original["status"] == "HISTORICAL_REFIT_COMPLETE"
-        and m["status"] == "HISTORICAL_REFIT_COMPLETE"
-    )
+    assert original["status"] == "HISTORICAL_REFIT_COMPLETE" and m["status"] == "HISTORICAL_REFIT_COMPLETE"
     assert sha(I / "fresh_predictions.parquet") == m["fresh_predictions_sha256"]
     for k, w in {**original["sources"], **original["protected"]}.items():
         assert sha(R / k) == w, k
@@ -163,8 +149,7 @@ def main():
     bindings = {str(p.relative_to(R)): sha(p) for p in set(paths)}
     protected = {
         str(p.relative_to(R)): sha(p)
-        for p in s.PTR
-        + [P / "decision.md", P / "verification.json", P / "predictions.parquet"]
+        for p in [P / "experiment.json", B / "conventional_rank_extension_v1/experiment.json", hier.O / "metrics.json"]
     }
     cfg = {
         "status": "EXPORT_RUNNING",
@@ -191,10 +176,7 @@ def main():
     status(prog, "LOAD")
     mf = read(s.M)
     rp = original["rank_parameters"]
-    featurepaths = {
-        n: B / ("conventional_" + folder + "_v1") / file
-        for n, (folder, file) in e.COMP.items()
-    }
+    featurepaths = {n: B / ("conventional_" + folder + "_v1") / file for n, (folder, file) in e.COMP.items()}
     ff = s.keys(pd.read_parquet(s.F))
     v = s.keys(
         pd.read_parquet(
@@ -216,11 +198,7 @@ def main():
     a["num"] = a.umaban.astype(int)
     a["y"] = a.finish_position.eq(1).astype(int)
     a = sort(a)
-    assert (
-        len(a) == 792186
-        and a.race_id.nunique() == 55375
-        and a.race_date.max() == pd.Timestamp(cfg["cutoff"])
-    )
+    assert len(a) == 792186 and a.race_id.nunique() == 55375 and a.race_date.max() == pd.Timestamp(cfg["cutoff"])
     hist = v[v.started & v.race_kind.eq("FLAT")].copy()
     hist["win"] = hist.finish_position.eq(1).astype(float)
     hist["place"] = hist.finish_position.le(3).astype(float)
@@ -230,38 +208,27 @@ def main():
     sample = a.iloc[: min(200, len(a))].copy()
     enc = encoding(a, cols, cats)
     old = B / "conventional_stage5_forward_v1"
-    oldm = read(old / "manifest.json")
     try:
+        oldm = read(old / "manifest.json")
         assert (
             oldm["feature_columns"] == cols
             and oldm["categorical_columns"] == cats
             and oldm["encoding"] == enc
             and oldm["parameters"] == original["softmax_parameters"]
         )
-        assert (
-            oldm["train_rows"] == len(a)
-            and oldm["train_races"] == a.race_id.nunique()
-            and oldm["train_end"] == cfg["cutoff"]
-        )
+        assert oldm["train_rows"] == len(a) and oldm["train_races"] == a.race_id.nunique() and oldm["train_end"] == cfg["cutoff"]
         assert all(sha(R / k) == w for k, w in oldm["sources"].items())
-        assert all(
-            oldm["sources"][k] == w
-            for k, w in original["sources"].items()
-            if k in oldm["sources"]
-        )
+        assert all(oldm["sources"][k] == w for k, w in original["sources"].items() if k in oldm["sources"])
         booster = lgb.Booster(model_file=str(verify(oldm["model"])))
         x = matrix(sample, cols, enc)
         _, expected = s.encode(a, sample, cols, cats)
         assert (
             x.equals(expected)
             and booster.feature_name() == cols
-            and booster.current_iteration()
-            == original["softmax_parameters"]["n_estimators"]
+            and booster.current_iteration() == original["softmax_parameters"]["n_estimators"]
         )
         u = booster.predict(x, raw_score=True, num_threads=2)
-        assert np.isfinite(u).all() and np.array_equal(
-            u, booster.predict(x, raw_score=True, num_threads=2)
-        )
+        assert np.isfinite(u).all() and np.array_equal(u, booster.predict(x, raw_score=True, num_threads=2))
         reuse = True
     except (AssertionError, ValueError, FileNotFoundError) as exc:
         reuse = False
@@ -296,9 +263,7 @@ def main():
     save("export_contract.json", cfg)
     status(prog, "SOFTMAX_READY", reused=reuse)
     del booster, check, x
-    ex = s.keys(pd.read_parquet(featurepaths["expanded_rank"])).merge(
-        v, on=K + ["race_date"], validate="one_to_one"
-    )
+    ex = s.keys(pd.read_parquet(featurepaths["expanded_rank"])).merge(v, on=K + ["race_date"], validate="one_to_one")
     assert len(ex) == 82611 and ex.started.all() and ex.race_kind.eq("FLAT").all()
     ex["num"] = ex.umaban.astype(int)
     ex["y"] = ex.finish_position.eq(1).astype(int)
@@ -338,9 +303,7 @@ def main():
         model.booster_.save_model(str(D / (name + ".txt")))
         save(name + "_encoding.json", en)
         reload = lgb.Booster(model_file=str(D / (name + ".txt")))
-        assert reload.feature_name() == cc and np.array_equal(
-            model.predict(x.iloc[:200]), reload.predict(x.iloc[:200], num_threads=2)
-        )
+        assert reload.feature_name() == cc and np.array_equal(model.predict(x.iloc[:200]), reload.predict(x.iloc[:200], num_threads=2))
         cfg["models"][name] = {
             "model": bind(D / (name + ".txt")),
             "encoding": bind(D / (name + "_encoding.json")),
@@ -361,9 +324,7 @@ def main():
         )
     )
     assert base.race_date.max() == pd.Timestamp(cfg["cutoff"])
-    _, w = v3.pool(
-        base, base.iloc[: int(base.groupby("race_id", sort=False).size().iloc[0])], True
-    )
+    _, w = v3.pool(base, base.iloc[: int(base.groupby("race_id", sort=False).size().iloc[0])], True)
     cfg["calibration"]["rank"] = w
     prog["calibrations"].append("rank")
     fixed = sort(pd.read_parquet(I / "fresh_fixed.parquet"))
@@ -379,18 +340,10 @@ def main():
         b2 = b2.merge(q, on=K, validate="one_to_one")
     wins = pd.concat([b2, fixed], ignore_index=True)
     wins = wins[wins.y.eq(1)]
-    cfg["calibration"]["fixed"] = e.optimize(
-        wins[e.NAMES].to_numpy(), np.full(len(e.NAMES), 1 / len(e.NAMES)), 0.01
-    ).tolist()
+    cfg["calibration"]["fixed"] = e.optimize(wins[e.NAMES].to_numpy(), np.full(len(e.NAMES), 1 / len(e.NAMES)), 0.01).tolist()
     prog["calibrations"].append("fixed")
-    final = sort(
-        pd.read_parquet(I / "fresh_predictions.parquet").rename(
-            columns={"date": "race_date"}
-        )
-    )
-    cfg["calibration"]["pool"] = pool.weights(
-        final[final.outer_fold.ge(4)], pool.COMP
-    ).tolist()
+    final = sort(pd.read_parquet(I / "fresh_predictions.parquet").rename(columns={"date": "race_date"}))
+    cfg["calibration"]["pool"] = pool.weights(final[final.outer_fold.ge(4)], pool.COMP).tolist()
     prog["calibrations"].append("pool")
     cfg["calibration"]["fixed_names"] = e.NAMES
     cfg["calibration"]["pool_names"] = pool.COMP
@@ -427,14 +380,10 @@ def main():
         D / "deepsets.pt",
     )
     joblib.dump(prep, D / "deepsets_prep.joblib")
-    tc, tb = deep.pack(
-        a.iloc[: int(a.groupby("race_id", sort=False).size().iloc[0])], dmf, prep, False
-    )
+    tc, tb = deep.pack(a.iloc[: int(a.groupby("race_id", sort=False).size().iloc[0])], dmf, prep, False)
     got = raw.utilities(model, tc)
     clone = ctx._new_model(tc)
-    clone.load_state_dict(
-        torch.load(D / "deepsets.pt", weights_only=True)["state_dict"]
-    )
+    clone.load_state_dict(torch.load(D / "deepsets.pt", weights_only=True)["state_dict"])
     assert np.array_equal(got, raw.utilities(clone, tc))
     cfg["models"]["deepsets"] = {
         "model": bind(D / "deepsets.pt"),
@@ -453,11 +402,7 @@ def main():
         [pd.read_parquet(I / f"deepsets_{i:02}.parquet") for i in range(3, 12)],
         ignore_index=True,
     )
-    p = sort(
-        fixed.merge(ds, on=K + ["outer_fold"], validate="one_to_one").merge(
-            z, on=K + ["race_date"], validate="one_to_one"
-        )
-    )
+    p = sort(fixed.merge(ds, on=K + ["outer_fold"], validate="one_to_one").merge(z, on=K + ["race_date"], validate="one_to_one"))
     p["field_size"] = p.groupby("race_id").race_id.transform("size")
     p["is_win"] = p.y
     C = e.NAMES + ["deepsets"] + skill.FEATURES
@@ -498,9 +443,7 @@ def main():
         validate="one_to_one",
     ).rename(columns={"class_change_from_previous": "class_shift"})
     ha = ha.merge(
-        h.load(
-            B / "conventional_ability_variation_stage2/inputs.parquet", K + ["is_turf"]
-        ),
+        h.load(B / "conventional_ability_variation_stage2/inputs.parquet", K + ["is_turf"]),
         on=K,
         validate="one_to_one",
     )
@@ -518,9 +461,7 @@ def main():
         on=K,
         validate="one_to_one",
     )
-    ha["pace_proxy"] = ha.groupby("race_id").pace_opponents_prior_early_z.transform(
-        "mean"
-    )
+    ha["pace_proxy"] = ha.groupby("race_id").pace_opponents_prior_early_z.transform("mean")
     ha = ha.sort_values(["date", "race_id", "num"]).reset_index(drop=True)
     yy = ha[["rank_error", "win_error"]].to_numpy(float)
     groups = list(hier.PRIOR)
@@ -598,10 +539,7 @@ def main():
     status(prog, "HIERARCHY_READY")
     del ha, yy, state, support, a
     gc.collect()
-    assert (
-        len(prog["completed_fits"]) == prog["planned_fits"]
-        and len(prog["calibrations"]) == 3
-    )
+    assert len(prog["completed_fits"]) == prog["planned_fits"] and len(prog["calibrations"]) == 3
     assert all(sha(R / k) == v for k, v in {**cfg["sources"], **protected}.items())
     for n, rec in cfg["models"].items():
         for key in ("model", "encoding", "state"):

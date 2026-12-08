@@ -11,18 +11,24 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input-root", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
-    parser.add_argument("--scope", choices=["prediction", "all"], default="prediction")
+    parser.add_argument("--scope", choices=["prediction", "refit", "all"], default="prediction")
     args = parser.parse_args()
     source = args.input_root.resolve(strict=True)
     target = args.output_dir.resolve()
     if target.exists() or target.is_relative_to(source) or source.is_relative_to(target):
         parser.error("Use a new separate directory")
     here = Path(__file__).resolve().parent
-    names = (
-        ["prediction_input_contract.json"]
-        if args.scope == "prediction"
-        else ["input_contract.json", "smoke_bundle_contract.json", "market_input_contract.json", "prediction_input_contract.json"]
-    )
+    names = {
+        "prediction": ["prediction_input_contract.json"],
+        "refit": ["refit_input_contract.json"],
+        "all": [
+            "input_contract.json",
+            "smoke_bundle_contract.json",
+            "market_input_contract.json",
+            "prediction_input_contract.json",
+            "refit_input_contract.json",
+        ],
+    }[args.scope]
     files = {}
     for name in names:
         for row in json.loads((here / name).read_text(encoding="utf8"))["inputs"]:
