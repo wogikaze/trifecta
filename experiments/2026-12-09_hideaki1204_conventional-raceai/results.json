@@ -20,7 +20,89 @@
   "limitations": [
     "not fresh training",
     "previously exposed folds",
-    "Intentional T-6 policy; not a T-10 benchmark"
+    "Intentional T-6 policy; not a T-10 benchmark",
+    "actual-starter reconstruction and 90-minute timing approximation inherited",
+    "all input publication timestamps not verified",
+    "T-6 is proposed operational cutoff, not demonstrated by historical replay"
   ],
-  "prediction_cutoff_minutes": 6
+  "prediction_cutoff_minutes": 6,
+  "all_evaluated_arms": {
+    "A": {
+      "races": 32479,
+      "hits": 9524,
+      "top1": 0.2932356291757751,
+      "nll": 2.0842873782865285,
+      "brier": 0.826497286387999
+    },
+    "C36": {
+      "races": 32479,
+      "hits": 9720,
+      "top1": 0.29927029773084146,
+      "nll": 2.0646707554571555,
+      "brier": 0.8220551853223415
+    },
+    "prior_first": {
+      "races": 32479,
+      "hits": 9741,
+      "top1": 0.29991686936174144,
+      "nll": 2.0640992470208586,
+      "brier": 0.8219166374754504
+    },
+    "intraday_first": {
+      "races": 32479,
+      "hits": 9737,
+      "top1": 0.2997937128606176,
+      "nll": 2.06429464222467,
+      "brier": 0.8219598222343636
+    },
+    "day_equal": {
+      "races": 32479,
+      "hits": 9738,
+      "top1": 0.2998245019858986,
+      "nll": 2.0639852184204477,
+      "brier": 0.821884319324584
+    },
+    "earlier_family_equal": {
+      "races": 32479,
+      "hits": 9716,
+      "top1": 0.29914714122971764,
+      "nll": 2.0640662000821792,
+      "brier": 0.8219040704634987
+    },
+    "earlier_family_stack": {
+      "races": 32479,
+      "hits": 9732,
+      "top1": 0.2996397672342129,
+      "nll": 2.0634527753509992,
+      "brier": 0.8217691706981917
+    },
+    "earlier_policy_select": {
+      "races": 32479,
+      "hits": 9716,
+      "top1": 0.29914714122971764,
+      "nll": 2.064893035733181,
+      "brier": 0.8220967310921884
+    }
+  },
+  "primary_selection": {
+    "arm": "prior_first",
+    "status": "retrospective_selection_on_same_evaluation_folds",
+    "independent_holdout": false,
+    "delta_hits_vs_A": 217,
+    "delta_top1_percentage_points": 0.6681240185966331,
+    "delta_nll": -0.020188131265669984
+  },
+  "evaluation_folds": [
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11
+  ],
+  "evaluation_date_ranges": null,
+  "evaluation_date_ranges_status": "pending_original_artifact_inspection"
 }
