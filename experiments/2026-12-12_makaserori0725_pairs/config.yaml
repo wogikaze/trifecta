@@ -1,0 +1,37 @@
+# 組の確率の部品（F）と 馬連P・枠連振替・枠連P（Issue #13、説明は docs/pairs.md）
+#
+# 処理の流れ:
+#   1. 6 分前の馬連・枠連オッズと払い戻し（trifecta/pairs/data.py）
+#   2. 2・3 着以内を直接学ぶ 2 値のモデル（trifecta/pairs/topk.py）。入力は単勝本命モデルと同じ 231 列。1 年ずつ学び直す
+#   3. 勝率（単勝本命モデルの p = softmax(f + log 6 分前の市場)）から 1〜3 着の並びの確率を作り、2・3 着以内の確率に合わせて直す = F
+#   4. 馬連P の組の確率 = F と 6 分前の馬連の市場の条件付きロジット。λ と混ぜる重みは「選ぶ期間」だけで決める
+#   5. 買い目（trifecta/pairs/policy.py）。しきい値は移植元で決めた値をそのまま使い、ここで選び直さない
+#
+# 実投票には使わない（記録だけ）。実投票に入れるかは別の decision Issue で決める。
+
+name: pairs
+title: 組の確率（F）と 馬連P・枠連P
+
+topk:
+  train_start: "2011-01-01"
+  first_year: 2014
+  last_year: 2026
+  num_boost_round: 1000
+  params: {learning_rate: 0.03, num_leaves: 31, min_child_samples: 1600, feature_fraction: 0.5, lambda_l2: 30.0,
+           deterministic: true, force_row_wise: true, verbose: -1, seed: 42}
+
+periods:                             # 期間の役割（結果を見る前に固定）
+  select: ["2014-01-01", "2019-01-01"]      # λ・混ぜる重みを決める
+  check: ["2019-01-01", "2024-07-01"]       # 確かめる
+  reference: ["2024-07-01", "2026-09-14"]   # 参考（単勝本命モデルの過去の検証の終わりまで）
+
+policy:                              # 移植元の値（2014〜2018 で決めたもの）。ここでは選び直さない
+  umaren_ev_ge: 1.2                  # 馬連P: 組の確率 × 6 分前の馬連オッズ 1.2 以上
+  umaren_cap: 30.0                   #         6 分前の馬連オッズ 30 倍まで
+  waku_ev_ge: 1.2                    # 枠連P: 枠の組の確率 × 6 分前の枠連オッズ 1.2 以上
+  waku_cap: 30.0                     #         6 分前の枠連オッズ 30 倍まで
+  waku_min_reg: 9                    # 枠連は登録 9 頭以上のレースだけ（8 頭以下は馬番 = 枠番で馬連と同じ）
+
+backtest:
+  n_random: 1000                     # でたらめに同じ点数を選ぶ対照の回数
+  seed: 0
