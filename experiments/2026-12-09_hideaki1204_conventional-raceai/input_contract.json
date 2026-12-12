@@ -1,0 +1,185 @@
+{
+  "scope": "frozen forward bundle source inputs only; not complete retraining or market integration contract",
+  "inputs": [
+    {
+      "path": "data/features/jra79/features.parquet",
+      "sha256": "ef8b4a282d7e3a970fca79f809a322535810dd0eaab60c7a98f015728c72fa5b"
+    },
+    {
+      "path": "data/curated/jra_results_v3/corrected_results.parquet",
+      "sha256": "896c9ff358a2ca7ed06f6889bbac99abaf0cbb7e88e718e4cef9c890d517b7b7"
+    },
+    {
+      "path": "models/research_baseline79/model_manifest.json",
+      "sha256": "ae48a8030b71551dc08ae15d13409a7a50341f63800ef4e4cc2fe409023ab8fb"
+    },
+    {
+      "path": "models/research_baseline79/oof.parquet",
+      "sha256": "58f615537b5ab047a5a52c8704d1bbe99a0f294dc2ac29098caf375250e04afc"
+    },
+    {
+      "path": "research/active/conventional_stage4_joint_v1/win_predictions.parquet",
+      "sha256": "a4f81300ada152cfba32c123467a2f36ed1f596eeb5083797a72832de4a33115"
+    },
+    {
+      "path": "research/active/conventional_training_population_v1/extra_features79.parquet",
+      "sha256": "2b46bc79dcf9291c5f4ea30582c5128f6d090e1f760c7053b534e9b38d58b5a6"
+    },
+    {
+      "path": "research/active/conventional_ordered_history_v1/sequence_features.parquet",
+      "sha256": "2de190c0beb10c473dac88a304d68a4b6dcf4ffb5287b8cd5e6ea2c571798ced"
+    },
+    {
+      "path": "research/active/conventional_field_context_v1/field_features.parquet",
+      "sha256": "5d004aa0a30e6ad17deeea7c7051dfaca6d52c8f4ca8d288a5fae0c92789b6ee"
+    },
+    {
+      "path": "research/active/conventional_lap_pace_v1/pace_features.parquet",
+      "sha256": "97a66fe267915e0f089c91635dbd0b5b231c4a91a7477732e94e185c0dd7befe"
+    },
+    {
+      "path": "research/active/conventional_actor_context_v1/actor_features.parquet",
+      "sha256": "0b84e68f9e2331cd9ebcf0b1cb9bda7482a2c9972c6e6cea90c4a5c64a0889ff"
+    },
+    {
+      "path": "research/active/conventional_condition_transition_v1/features.parquet",
+      "sha256": "3997fddd47c7702cbf6fb074a0234ef5a85f365688b4ab567554ff27cf8d99b3"
+    },
+    {
+      "path": "research/active/conventional_ability_variation_stage2/inputs.parquet",
+      "sha256": "dfe1332d09e222d47fa289de422d60c7a9219bcbb75d5b7594916f1409342f40"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/skill_features_fresh.parquet",
+      "sha256": "c2d9bb923ddcf7b467776b097561030d04b97574bcb46672e49c6d2e4a0a0a23"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/actor_context_02.parquet",
+      "sha256": "05db3f8c5df210633634660690201726618f9ddbcc9886ebc9f5f6332eaaae82"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/field_context_02.parquet",
+      "sha256": "38926a8222d7deed75bddb83cefd00884241bade4fe4ee6028aa7f9fccb2a4cb"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/fixed_weights.json",
+      "sha256": "9ec1fbce7d67827a8e1b318e67293f2bb74edd1466f41358337ce4e2a1050a40"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/base_03.parquet",
+      "sha256": "31174fdb4e3d57799514fedf396c326b5c5c0609f04affb1069fcd3f2deb1adb"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/base_05.parquet",
+      "sha256": "674c9191a8146aca4c24a3fd631520d8f487302b839b05e6bcf0ca485ade1943"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/deepsets_04.parquet",
+      "sha256": "1db177ec1c35e863301db183f83247c1e2ea1e055ed8fbc7dde20814cc24ba7d"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/ordered_rank_02.parquet",
+      "sha256": "4f62187b6d43e5c9356e1b6d084f373d97ab607a472510729137ff1833bbf1e0"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/deepsets_11.parquet",
+      "sha256": "22b2d496b0676bff2422f569aa46fd61921d874cf157506efe76ecd02dcd22d8"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/base_06.parquet",
+      "sha256": "996d26923ea5a9efa75a0d636f137ce23afd2f7ac24fe280d019e0374f42eebd"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/fresh_fixed.parquet",
+      "sha256": "aa72bf5ee47162c4a15addefe2ccaf80cff48fefd4f5cea45f1a2d95508dc3a1"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/deepsets_03.parquet",
+      "sha256": "4bbdf1359e895f6ebb5dd2b1536bf970bdb1254f343abc9c272a17479234bc24"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/expanded_rank_02.parquet",
+      "sha256": "93874863b9d4c8ea1be44b996fcca945de870484b8f9327dc8359ed23c5cb73b"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/base_10.parquet",
+      "sha256": "27ace4c9fbfedf5fe61f9772db4a20de5c7b24d8fd50d8bcd8b390f3bed31293"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/deepsets_05.parquet",
+      "sha256": "e4927cdce7e54975d8f890049c3af18d9473dda378b2dcfe4efd5fe65afb5c93"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/transition_02.parquet",
+      "sha256": "46e85296624de6c598d9648d4ea3de2033f1a8099f0e47e021e020f5dccf0c7a"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/deepsets_07.parquet",
+      "sha256": "59e5c1216d7152e9ee6f1d2ffe5dbaa9e654d635e72c0d8384f5b98242d3eb9b"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/fresh_predictions.parquet",
+      "sha256": "40e35f1fff7f0e0535b269262c34bcbeb613207473e7211420e8f0d7eca48789"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/base_04.parquet",
+      "sha256": "75f45de2527f9465eab1c7b14ecc46e6db5a068e49bd04fabc0ed76a67543390"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/pace_rank_02.parquet",
+      "sha256": "0fd7cb32a599c42ad09b520da3a3871df56ffa9de7f905b9d35031e08262c725"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/base_08.parquet",
+      "sha256": "1500ac32d5ab838061529a8f36c65710da3117ca3bd8faf42d65830a52a644ec"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/base_11.parquet",
+      "sha256": "50999dda298f24d7e4d0718592103dd8d761dfe44ee9970a75290053845b1a5c"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/base_02.parquet",
+      "sha256": "f964a0218c7bf7f91c5eba2660b9fa9cb419cdf17fbf89def66f6679f2b1a482"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/deepsets_06.parquet",
+      "sha256": "b42baa84971361b1d930c2b96906d17c5b10ced8fdccd0822bc20e67d99bcf39"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/deepsets_08.parquet",
+      "sha256": "3d386806f26b137f6160618f9340d39c4fd66012d4ae7b98a26aecb18d0d64f3"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/experiment.json",
+      "sha256": "423bc4c7c595e3adc2191849a8c5190f5dbd0aea34eb25261290159e1e67c450"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/base_07.parquet",
+      "sha256": "110d141cae17d099db3a876b13eb37095e9018fb85843e2c542dba01ad10d208"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/rank_calibration.json",
+      "sha256": "9b051437a769885be52ae6d2d64ba3bd33ca6fc837f8bb4eb2a81ce14453df54"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/base_09.parquet",
+      "sha256": "421d99cedfba6fce03055b18aa899f1f355241a7f11a471e5554a8b8e1513d9d"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/deepsets_10.parquet",
+      "sha256": "51d50d7d3e1c24186ef7d15c52044bf9ec5e7bad8ef56e676ab4578bbaf6ba7d"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/metrics.json",
+      "sha256": "98fdd7927367544d20aefc1d1ad253e1e1e9f76932060dfdf3fe776d25cda748"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/base_01.parquet",
+      "sha256": "4e117cea5e6d68a33eb21f0a6a10caeede5c08e5075d74cc7503d843a315803c"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/deepsets_09.parquet",
+      "sha256": "852fb24b0edd1bfb61d06b73093a22311dc8a3033b0b2b05104fbb5f81eb2e6a"
+    }
+  ]
+}
