@@ -1,0 +1,929 @@
+{
+  "scope": "prepared pre-race input schema, no sample records",
+  "columns": [
+    {
+      "name": "race_id",
+      "dtype": "object"
+    },
+    {
+      "name": "umaban",
+      "dtype": "object"
+    },
+    {
+      "name": "horse_id",
+      "dtype": "object"
+    },
+    {
+      "name": "race_date",
+      "dtype": "datetime64[ns]"
+    },
+    {
+      "name": "distance",
+      "dtype": "int64"
+    },
+    {
+      "name": "age",
+      "dtype": "float64"
+    },
+    {
+      "name": "race_no",
+      "dtype": "int64"
+    },
+    {
+      "name": "horse_starts",
+      "dtype": "float64"
+    },
+    {
+      "name": "horse_win_rate",
+      "dtype": "float64"
+    },
+    {
+      "name": "horse_place_rate",
+      "dtype": "float64"
+    },
+    {
+      "name": "horse_avg_finish",
+      "dtype": "float64"
+    },
+    {
+      "name": "horse_win_rate_5",
+      "dtype": "float64"
+    },
+    {
+      "name": "horse_place_rate_5",
+      "dtype": "float64"
+    },
+    {
+      "name": "horse_avg_finish_5",
+      "dtype": "float64"
+    },
+    {
+      "name": "horse_surface_starts",
+      "dtype": "float64"
+    },
+    {
+      "name": "horse_surface_win_rate",
+      "dtype": "float64"
+    },
+    {
+      "name": "horse_surface_place_rate",
+      "dtype": "float64"
+    },
+    {
+      "name": "horse_distance_starts",
+      "dtype": "float64"
+    },
+    {
+      "name": "horse_distance_win_rate",
+      "dtype": "float64"
+    },
+    {
+      "name": "horse_distance_place_rate",
+      "dtype": "float64"
+    },
+    {
+      "name": "horse_venue_starts",
+      "dtype": "float64"
+    },
+    {
+      "name": "horse_venue_win_rate",
+      "dtype": "float64"
+    },
+    {
+      "name": "horse_venue_place_rate",
+      "dtype": "float64"
+    },
+    {
+      "name": "sex",
+      "dtype": "object"
+    },
+    {
+      "name": "circuit",
+      "dtype": "object"
+    },
+    {
+      "name": "track_type",
+      "dtype": "object"
+    },
+    {
+      "name": "track_direction",
+      "dtype": "object"
+    },
+    {
+      "name": "venue_code",
+      "dtype": "object"
+    },
+    {
+      "name": "venue_name",
+      "dtype": "object"
+    },
+    {
+      "name": "distance_bin",
+      "dtype": "object"
+    },
+    {
+      "name": "season",
+      "dtype": "object"
+    },
+    {
+      "name": "last1_relative_time",
+      "dtype": "float64"
+    },
+    {
+      "name": "last3_mean_relative_time",
+      "dtype": "float64"
+    },
+    {
+      "name": "last5_mean_relative_time",
+      "dtype": "float64"
+    },
+    {
+      "name": "last3_best_relative_time",
+      "dtype": "float64"
+    },
+    {
+      "name": "last1_finish_percentile",
+      "dtype": "float64"
+    },
+    {
+      "name": "last3_mean_finish_percentile",
+      "dtype": "float64"
+    },
+    {
+      "name": "last5_mean_finish_percentile",
+      "dtype": "float64"
+    },
+    {
+      "name": "last3_relative_time_trend",
+      "dtype": "float64"
+    },
+    {
+      "name": "last3_finish_percentile_trend",
+      "dtype": "float64"
+    },
+    {
+      "name": "days_since_last_race",
+      "dtype": "float64"
+    },
+    {
+      "name": "distance_change",
+      "dtype": "float64"
+    },
+    {
+      "name": "surface_switch",
+      "dtype": "float64"
+    },
+    {
+      "name": "venue_switch",
+      "dtype": "float64"
+    },
+    {
+      "name": "last_margin",
+      "dtype": "float64"
+    },
+    {
+      "name": "last3_mean_margin",
+      "dtype": "float64"
+    },
+    {
+      "name": "last3_best_margin",
+      "dtype": "float64"
+    },
+    {
+      "name": "last3_margin_missing_rate",
+      "dtype": "float64"
+    },
+    {
+      "name": "last_margin_missing",
+      "dtype": "float64"
+    },
+    {
+      "name": "last1_time_per_meter",
+      "dtype": "float64"
+    },
+    {
+      "name": "last1_prior_distance",
+      "dtype": "float64"
+    },
+    {
+      "name": "last1_prior_surface",
+      "dtype": "object"
+    },
+    {
+      "name": "last1_prior_venue",
+      "dtype": "object"
+    },
+    {
+      "name": "current_class_level",
+      "dtype": "float64"
+    },
+    {
+      "name": "prior_class_level",
+      "dtype": "float64"
+    },
+    {
+      "name": "last3_class_mean",
+      "dtype": "float64"
+    },
+    {
+      "name": "highest_recent_class",
+      "dtype": "float64"
+    },
+    {
+      "name": "class_change_from_previous",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_median_r1",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_median_mean3",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_median_mean5",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_median_best5",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_median_ewma5",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_median_std5",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_median_trend5",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_winner_r1",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_winner_mean3",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_winner_mean5",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_winner_best5",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_field_z_r1",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_field_z_mean3",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_field_z_mean5",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_field_z_std5",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_field_z_trend5",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_sec_per_m_mean3",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_sec_per_m_mean5",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_sec_per_m_best5",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_sec_per_m_std5",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_sec_per_m_trend5",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_margin_mean5",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_margin_best5",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_margin_trend5",
+      "dtype": "float64"
+    },
+    {
+      "name": "hq_margin_missing_rate5",
+      "dtype": "float64"
+    },
+    {
+      "name": "jockey_id",
+      "dtype": "object"
+    },
+    {
+      "name": "trainer_id",
+      "dtype": "object"
+    },
+    {
+      "name": "course_domain",
+      "dtype": "object"
+    },
+    {
+      "name": "num",
+      "dtype": "int32"
+    },
+    {
+      "name": "jockey_id_win_rate",
+      "dtype": "float64"
+    },
+    {
+      "name": "jockey_id_place_rate",
+      "dtype": "float64"
+    },
+    {
+      "name": "jockey_id_log_count",
+      "dtype": "float64"
+    },
+    {
+      "name": "trainer_id_win_rate",
+      "dtype": "float64"
+    },
+    {
+      "name": "trainer_id_place_rate",
+      "dtype": "float64"
+    },
+    {
+      "name": "trainer_id_log_count",
+      "dtype": "float64"
+    },
+    {
+      "name": "jockey_id_win_rate_lowhist",
+      "dtype": "float64"
+    },
+    {
+      "name": "jockey_id_place_rate_lowhist",
+      "dtype": "float64"
+    },
+    {
+      "name": "trainer_id_win_rate_lowhist",
+      "dtype": "float64"
+    },
+    {
+      "name": "trainer_id_place_rate_lowhist",
+      "dtype": "float64"
+    },
+    {
+      "name": "seq_relative_clock_lag1",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_relative_clock_lag2",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_relative_clock_lag3",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_relative_clock_lag4",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_relative_clock_lag5",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_winner_clock_lag1",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_winner_clock_lag2",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_winner_clock_lag3",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_winner_clock_lag4",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_winner_clock_lag5",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_finish_pct_lag1",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_finish_pct_lag2",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_finish_pct_lag3",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_finish_pct_lag4",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_finish_pct_lag5",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_elapsed_days_lag1",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_elapsed_days_lag2",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_elapsed_days_lag3",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_elapsed_days_lag4",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_elapsed_days_lag5",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_distance_delta_lag1",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_distance_delta_lag2",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_distance_delta_lag3",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_distance_delta_lag4",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_distance_delta_lag5",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_surface_switch_lag1",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_surface_switch_lag2",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_surface_switch_lag3",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_surface_switch_lag4",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_surface_switch_lag5",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_venue_switch_lag1",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_venue_switch_lag2",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_venue_switch_lag3",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_venue_switch_lag4",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_venue_switch_lag5",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_class_delta_lag1",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_class_delta_lag2",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_class_delta_lag3",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_class_delta_lag4",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_class_delta_lag5",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_early_pct_lag1",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_early_pct_lag2",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_early_pct_lag3",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_early_pct_lag4",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_early_pct_lag5",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_late_pct_lag1",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_late_pct_lag2",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_late_pct_lag3",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_late_pct_lag4",
+      "dtype": "float32"
+    },
+    {
+      "name": "seq_late_pct_lag5",
+      "dtype": "float32"
+    },
+    {
+      "name": "field_clock_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "field_clock_opponents_mean",
+      "dtype": "float32"
+    },
+    {
+      "name": "field_clock_coverage",
+      "dtype": "float32"
+    },
+    {
+      "name": "field_clock_quantile",
+      "dtype": "float32"
+    },
+    {
+      "name": "field_finish_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "field_finish_opponents_mean",
+      "dtype": "float32"
+    },
+    {
+      "name": "field_finish_coverage",
+      "dtype": "float32"
+    },
+    {
+      "name": "field_finish_quantile",
+      "dtype": "float32"
+    },
+    {
+      "name": "field_place_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "field_place_opponents_mean",
+      "dtype": "float32"
+    },
+    {
+      "name": "field_place_coverage",
+      "dtype": "float32"
+    },
+    {
+      "name": "field_place_quantile",
+      "dtype": "float32"
+    },
+    {
+      "name": "field_jockey_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "field_jockey_opponents_mean",
+      "dtype": "float32"
+    },
+    {
+      "name": "field_jockey_coverage",
+      "dtype": "float32"
+    },
+    {
+      "name": "field_jockey_quantile",
+      "dtype": "float32"
+    },
+    {
+      "name": "style_front_propensity",
+      "dtype": "float32"
+    },
+    {
+      "name": "style_front_position",
+      "dtype": "float32"
+    },
+    {
+      "name": "style_position_gain",
+      "dtype": "float32"
+    },
+    {
+      "name": "style_support",
+      "dtype": "float32"
+    },
+    {
+      "name": "pace_other_front_count",
+      "dtype": "float32"
+    },
+    {
+      "name": "pace_other_front_share",
+      "dtype": "float32"
+    },
+    {
+      "name": "pace_front_coverage",
+      "dtype": "float32"
+    },
+    {
+      "name": "pace_own_front_pressure",
+      "dtype": "float32"
+    },
+    {
+      "name": "pace_gain_pressure",
+      "dtype": "float32"
+    },
+    {
+      "name": "pace_front_position_pressure",
+      "dtype": "float32"
+    },
+    {
+      "name": "pace_relative_front_position",
+      "dtype": "float32"
+    },
+    {
+      "name": "pace_hist_early_z",
+      "dtype": "float32"
+    },
+    {
+      "name": "pace_hist_late_z",
+      "dtype": "float32"
+    },
+    {
+      "name": "pace_hist_fast_clock",
+      "dtype": "float32"
+    },
+    {
+      "name": "pace_hist_slow_clock",
+      "dtype": "float32"
+    },
+    {
+      "name": "pace_hist_fast_finish",
+      "dtype": "float32"
+    },
+    {
+      "name": "pace_hist_slow_finish",
+      "dtype": "float32"
+    },
+    {
+      "name": "pace_hist_fast_support",
+      "dtype": "float32"
+    },
+    {
+      "name": "pace_hist_slow_support",
+      "dtype": "float32"
+    },
+    {
+      "name": "pace_hist_clock_contrast",
+      "dtype": "float32"
+    },
+    {
+      "name": "pace_opponents_prior_early_z",
+      "dtype": "float32"
+    },
+    {
+      "name": "pace_exposure_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "pace_contrast_x_opponents",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_venue",
+      "dtype": "object"
+    },
+    {
+      "name": "actor_distbin",
+      "dtype": "object"
+    },
+    {
+      "name": "actor_surface",
+      "dtype": "object"
+    },
+    {
+      "name": "actor_rest",
+      "dtype": "object"
+    },
+    {
+      "name": "actor_jockey_recent180_win_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_jockey_recent180_place_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_jockey_recent180_log_support",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_jockey_surface_distance_win_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_jockey_surface_distance_place_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_jockey_surface_distance_log_support",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_jockey_venue_surface_win_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_jockey_venue_surface_place_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_jockey_venue_surface_log_support",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_trainer_recent180_win_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_trainer_recent180_place_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_trainer_recent180_log_support",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_trainer_surface_distance_win_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_trainer_surface_distance_place_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_trainer_surface_distance_log_support",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_trainer_venue_surface_win_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_trainer_venue_surface_place_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_trainer_venue_surface_log_support",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_horse_jockey_win_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_horse_jockey_place_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_horse_jockey_log_support",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_trainer_rest_win_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_trainer_rest_place_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_trainer_rest_log_support",
+      "dtype": "float32"
+    },
+    {
+      "name": "actor_jockey_switch",
+      "dtype": "float32"
+    },
+    {
+      "name": "transition_destination_support",
+      "dtype": "float32"
+    },
+    {
+      "name": "transition_destination_clock",
+      "dtype": "float32"
+    },
+    {
+      "name": "transition_destination_clock_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "transition_destination_finish",
+      "dtype": "float32"
+    },
+    {
+      "name": "transition_destination_finish_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "transition_rest_match_support",
+      "dtype": "float32"
+    },
+    {
+      "name": "transition_rest_match_clock",
+      "dtype": "float32"
+    },
+    {
+      "name": "transition_rest_match_clock_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "transition_rest_match_finish",
+      "dtype": "float32"
+    },
+    {
+      "name": "transition_rest_match_finish_delta",
+      "dtype": "float32"
+    },
+    {
+      "name": "transition_surface_clock_contrast",
+      "dtype": "float32"
+    },
+    {
+      "name": "transition_surface_finish_contrast",
+      "dtype": "float32"
+    },
+    {
+      "name": "transition_destination_nearest_distance",
+      "dtype": "float32"
+    },
+    {
+      "name": "belief_skill_mu",
+      "dtype": "float64"
+    },
+    {
+      "name": "belief_skill_sigma",
+      "dtype": "float64"
+    },
+    {
+      "name": "belief_skill_field_gap",
+      "dtype": "float64"
+    }
+  ]
+}

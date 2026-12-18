@@ -1,0 +1,13 @@
+.venv/
+local_validation/
+__pycache__/
+*.pyc
+*.parquet
+*.joblib
+*.pt
+*.db
+*.sqlite*
+*.csv
+data/
+models/
+.env*

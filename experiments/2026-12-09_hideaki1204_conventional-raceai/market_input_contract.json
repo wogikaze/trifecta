@@ -1,0 +1,189 @@
+{
+  "scope": "saved OOF replay",
+  "inputs": [
+    {
+      "path": "research/active/conventional_candidate_pool_v1/independent_refit_v1/fresh_predictions.parquet",
+      "sha256": "40e35f1fff7f0e0535b269262c34bcbeb613207473e7211420e8f0d7eca48789"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/prior_meeting_day_c_v1/predictions.parquet",
+      "sha256": "a16252db7f1682f553b6d12caa0b4b1efef4bf6baa291fc0adc57e2618361c9d"
+    },
+    {
+      "path": "research/active/conventional_candidate_pool_v1/prior_meeting_day_v1/predictions.parquet",
+      "sha256": "a16252db7f1682f553b6d12caa0b4b1efef4bf6baa291fc0adc57e2618361c9d"
+    },
+    {
+      "path": "research/active/conventional_day_training_v1/spatial_moisture_style_v1/predictions.parquet",
+      "sha256": "bfa99ed3e71874514cc7c9512971dbd085a51dfd4ddcf4364a0e6a7e0abce51b"
+    },
+    {
+      "path": "research/active/conventional_new_information_integration_v1/market_component_choice_v1/predictions.parquet",
+      "sha256": "bf532d5ccb64ec068c1401f354417e0e6a93898d5fa5b3a18055b2af58c45376"
+    },
+    {
+      "path": "research/active/conventional_new_information_integration_v1/predictions.parquet",
+      "sha256": "c49911f2bc543efb64dc4102a190da559093a4eaad4d8d264f1e2d1450e8aacd"
+    },
+    {
+      "path": "research/active/conventional_new_information_integration_v1/wind_direction_style_v1/predictions.parquet",
+      "sha256": "80ec39b20d50e3a4b7390ab56956b0e91e89b4119c89ff68c518a72decca9a58"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle12_v1/rest_return_b_decomposition_v1/predictions.parquet",
+      "sha256": "a7298e6b1c475615ad16b33cd5a88fc2e222d94874a6c9e6fb6c6708dfd1e4cf"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle13_v1/win_market_transport_v1/predictions.parquet",
+      "sha256": "18e15477c09b9cbd546033175af7429dc355496caf7543518f0fd262a55742df"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle15_v1/breeder_cohort_readiness_v1/step2/predictions.parquet",
+      "sha256": "947bbff1873126299b1889c03fd4f6e9125e2f1a73afb49b6669155c90897504"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle19_v1/ak_market_coverage_comparison_v1/predictions.parquet",
+      "sha256": "8de2fb6261d1225bb09d1b04864fab0425d381ec03f5ec2311944e4eecbdd01f"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle26_v1/predictions.parquet",
+      "sha256": "b6a01de1319cf753b302d721c4dbc501f64070e95f140b0c07671a3635de19fd"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle27_v1/predictions.parquet",
+      "sha256": "8de2fb6261d1225bb09d1b04864fab0425d381ec03f5ec2311944e4eecbdd01f"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle36_v1/incremental_comparison_v1/predictions.parquet",
+      "sha256": "c41996450a55308e0d301a80a0fd3305fe00359974d75b2479dc691360d9f009"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle4_v1/predictions.parquet",
+      "sha256": "ec10b9fa77ed11d7625a394ceedecf1c78f6a94349b859a5224c04ef85debe0c"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle5_v1/integration_v1/stage6_predictions.parquet",
+      "sha256": "af195f555b9d043ca44aa099a29ffe10772b052dc6e52b5210bf807c6d21efc6"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle5_v1/market_v1/predictions.parquet",
+      "sha256": "6a79ce2275986c36c5b2c810b596330d8ba49026635ae9b4f17b01bd80d6fe54"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle5_v1/pedigree_v1/predictions.parquet",
+      "sha256": "3fc9618c1f178adb8a72701db98211acc309818feba1e675048b5a22ca0a6b4c"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle5_v1/weather_v1/formal_predictions.parquet",
+      "sha256": "283e290b328e97073f0c159852d7e80bb4e8f1a8567c96fae9be6e3268054cad"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle6_v1/intraday_bias_v1/predictions.parquet",
+      "sha256": "f45523006c57d5499ead66a7058dc854e175055f6169ffcf20efcbc23fa2f617"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle6_v1/market_v1/predictions.parquet",
+      "sha256": "a463c09ed472772ab42ba41c1e974bce275ba1d9b0e733eff72dfde0fdd7b584"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle6_v1/pedigree_identity_v1/predictions.parquet",
+      "sha256": "ecc420152852ad33166c6bb36e0c489ba6d898a6e08eb387ffd15b3cf835c178"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle6_v1/prior_day_formal_review_v1/predictions.parquet",
+      "sha256": "a16252db7f1682f553b6d12caa0b4b1efef4bf6baa291fc0adc57e2618361c9d"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle6_v1/prior_day_integration_v1/predictions.parquet",
+      "sha256": "81a759ec958f6cbfc8842b101f518eaee1ad9f9dc41d5edd9771c2e99deb80fd"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle7_v1/auction_price_v1/predictions.parquet",
+      "sha256": "d94480527d020fab64ff4c514a3d7ac72d27650c85d6647a6412329dc77e4b27"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle7_v1/equipment_v1/predictions.parquet",
+      "sha256": "790368036d4e06de1a5009d4bab2852b870902f50640d06ea746f1da945b2d41"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle7_v1/incident_v1/expanded_pdf_format_v2/predictions.parquet",
+      "sha256": "4d1be203f9e41e12677816570cc432d6242331e924eb3a21d64c814698561a04"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle7_v1/incident_v1/expanded_pdf_v1/predictions.parquet",
+      "sha256": "3b096bb6b82f594103f2381e634d8c33d3bd51712fbc15fcadbbf2e1c6f74a8f"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle7_v1/integration_v1/predictions.parquet",
+      "sha256": "ddf08e7fe0841829d1c819b86c400887f38883e3533c3e8817041025c7a85a45"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle7_v1/workout_effort_v1/predictions.parquet",
+      "sha256": "1407018d3ac73957ffc212758b93ddb2a7e6467eaefeaabcaf40e20232521a33"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle8_v1/ability_repeatability_v1/predictions.parquet",
+      "sha256": "ca1896c09d1207bf3502e12d36de89692453ab36828d0ccd8001bffd3868a5cd"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle8_v1/cross_pool_repricing_v1/predictions.parquet",
+      "sha256": "7428823f549a7b07a77c53d575c42a1b0a858a683dd12e42e01fbb099a52bb1c"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle8_v1/independent_index_v3/predictions.parquet",
+      "sha256": "6b493fd1f43b1871cda37efb5ccc1989fd58fea5f0abaee32f4e74e4b2ad39b9"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle8_v1/independent_index_v4/predictions.parquet",
+      "sha256": "452fe3304b47d4bc8bbdbd99b0bced4f1442552d12d9d8015cf046271052ca77"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle8_v1/integration_priority_v1/predictions.parquet",
+      "sha256": "17391a235a8a5d0c49783071eed212e32fcf2163ad63966f38d7264d501aef1b"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle8_v1/market_coverage_v1/predictions.parquet",
+      "sha256": "b15ddf05a6444078f9db498b575ff5722ac1532717d45b8ec7f55dc993d2c69d"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle8_v1/market_expansion_v1/initial_100_day_result/predictions.parquet",
+      "sha256": "55bbdb20e98853dfc6c183654a27180a8a069465a12be4c4d9231d09f4aa9271"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle8_v1/market_expansion_v1/predictions.parquet",
+      "sha256": "989e5add77b0fe35b614d2e4662a5243b04f9239f48811840be9d8bd4e981420"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle8_v1/workout_partner_v1/predictions.parquet",
+      "sha256": "916d7504cdfe8a299e5bf37e4ebdc86d989092500e56ea7492fec56240d96a8d"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle8_v1/workout_race_gap_v1/predictions.parquet",
+      "sha256": "5d3bca499ca858614db549f17f853e78c6d0d7a044595f3b2525a5d44fc4c9cb"
+    },
+    {
+      "path": "research/active/conventional_new_sources_cycle9_v1/exacta_direction_v1/predictions.parquet",
+      "sha256": "e96881ff86621d35b382ae6eff91066a5437e2467ee4b41325d6884f4a0136a4"
+    },
+    {
+      "path": "research/active/conventional_pedigree_v1/direct_recovery_v2/predictions.parquet",
+      "sha256": "450592dbe958256c5691574fc7638d00bbef079de47464330d1bb86b3baf0914"
+    },
+    {
+      "path": "research/active/conventional_pedigree_v1/stage3_repair_v3/predictions.parquet",
+      "sha256": "20ec4cc013b4765c20a5b41f9a81c7529269271e1ea7ac13d87875e5189e400c"
+    },
+    {
+      "path": "research/active/proprietary_indicators_cycle11_v1/jockey_return_reproducibility_v1/predictions.parquet",
+      "sha256": "25af74fd635ceca08e17e6b33a742da887a341bc077ca610cd4bbfbf6d7e6758"
+    },
+    {
+      "path": "research/active/proprietary_indicators_cycle11_v1/rest_return_market_divergence_v1/predictions.parquet",
+      "sha256": "211d8684b89bc20f3012ed384435abe38830e9a046f2ae4cc4a6a573b764492e"
+    },
+    {
+      "path": "research/active/weekend_20261121_integration_v1/inventory.json",
+      "sha256": "23c82927df76e41d6c873fa1e054e02b04c11598459e6fbbf4dfaada60aa4fc4"
+    }
+  ]
+}

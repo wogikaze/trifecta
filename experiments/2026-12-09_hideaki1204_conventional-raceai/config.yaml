@@ -1,0 +1,7 @@
+python: "3.12.14"
+seed: 42
+folds: [3, 4, 5, 6, 7, 8, 9, 10, 11]
+policy: prior_first
+status: historical_replay_only
+prediction_cutoff_minutes: 6
+comparison_protocol: separate_from_t10
