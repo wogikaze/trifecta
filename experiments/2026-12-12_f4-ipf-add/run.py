@@ -48,7 +48,6 @@ from keiba_ai import evaluate as ev  # noqa: E402
 from keiba_ai import market_offset as mof  # noqa: E402
 from keiba_ai import place_model as pm  # noqa: E402
 from keiba_ai.betting import data as bd  # noqa: E402
-from keiba_ai.betting import policy as P  # noqa: E402
 
 SEED = 42
 t0 = time.time()
@@ -253,7 +252,6 @@ def run_continuous_2021_2025(fv: dict, mv: dict, ft: dict, mt: dict, col_2021: s
     i1, s1, r1, p1 = B.run_bets("K", fv, col_2021, prm, mv, d_cut, nd_v)
     b_end_2021 = float(p1[-1])
     # 2022-25 part: scale bankroll0 cleanly by running K with initial bankroll = b_end_2021
-    prm_cont = {**prm, "bankroll0": b_end_2021}
     # B.run_bets uses B.G["K"]["bankroll0"], so temporarily override it cleanly
     old_b0 = B.G["K"]["bankroll0_yen"]
     try:
