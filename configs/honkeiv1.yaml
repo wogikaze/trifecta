@@ -1,0 +1,6 @@
+# 検証済みの組み合わせを識別するための定義。実投票用の設定は変更しない。
+name: honkeiv1
+experiment_config: experiments/2026-12-07_wogikaze_portfolio-nosplit-both-drift/config.yaml
+portfolio: P4_allow_overlap
+allocation: shared_bankroll
+alpha_honmei: 0.65  # kihon は 1 - α
