@@ -1,0 +1,35 @@
+experiment: portfolio-nosplit-both-drift
+issue: 9
+parent_experiment: experiments/2026-12-07_wogikaze_portfolio-band-split
+base_configs:
+  honmei: configs/honmei.yaml
+  kihon: configs/tansho_kihon.yaml
+
+split:
+  dev: ["2022-01-01", "2025-12-31"]
+  holdout: ["2026-01-01", "2026-11-30"]
+
+legs:
+  honmei_odds_band: [3.0, 10.0]
+  honmei_drift_ev_adj_ge: 1.10
+  honmei_drift_use_trend: false
+  kihon_band: all
+
+fixed_allocation:
+  unit_yen: 100
+  ratios_a_to_b: [1, 2, 3, 4, 5, 6]
+
+shared_bankroll:
+  start_yen: 30000
+  day_limit_yen: 25000
+  honmei_race_limit_yen: 3000
+  kihon_race_limit_yen: 10000
+  result_min_after_post: 12
+  honmei_min_before_post: 6
+  kihon_min_before_post: 10
+  alphas_honmei: [0.0, 0.20, 0.35, 0.50, 0.65, 0.80, 1.0]
+
+evaluation:
+  win_takeout: 0.20
+  n_boot: 10000
+  seed: 0
